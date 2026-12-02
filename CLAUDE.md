@@ -63,7 +63,8 @@ The frontend stores the Google credential JWT in `localStorage` and sends it as 
 ```
 gear          id, strava_id (nullable), name, total_km, limit_km, image_url, synced_at
 activities    id, strava_id, date, name, distance_km, elapsed_sec, moving_sec,
-              avg_hr, elevation_m, relative_effort, gear_id → gear.id
+              avg_hr, elevation_m, relative_effort, fitness_score, fitness_delta,
+              atl_score, gear_id → gear.id
 personal_records  label, distance_m, time_sec, date, garmin_activity_id, activity_name
 competitions  id, competition, date, distance, time, rank, link, created_at
 sync_log      source, status, records_synced, error_detail, started_at, finished_at
@@ -89,7 +90,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - Incremental: only fetches activities newer than `MAX(date) - 3 days`.
 - Gear is upserted from the athlete's shoe list; `strava_id` is the Strava gear ID (string like `"g12345"`).
 - Manually added gear has `strava_id = NULL` (allowed after migration 003).
-- The CTL fitness recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score` — not on every no-op cron tick.
+- The training-load recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score`/`atl_score` — not on every no-op cron tick. It stores end-of-day CTL (`fitness_score`, τ=42) and ATL (`atl_score`, τ=7) per activity via the pure `_load_series`; form (TSB = CTL − ATL) and rest-day decay are derived on the client (`trainingLoadSeries`, taus must match).
 - All outbound `requests` calls pass `timeout=30`.
 
 ## Garmin calendar (plan vs. actual)

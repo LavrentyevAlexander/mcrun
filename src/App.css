@@ -955,6 +955,10 @@ tbody tr:hover {
 .cum-swatch--previous { background: var(--chart-compare); }
 .cum-swatch--older    { background: var(--chart-axis); }
 
+.load-tsb-line  { stroke: var(--chart-value); }
+.load-tsb-area  { fill: var(--chart-value); opacity: 0.12; }
+.load-swatch-tsb { background: var(--chart-value); }
+
 /* ════════════════════════════════════════
    Gear tooltip
    ════════════════════════════════════════ */

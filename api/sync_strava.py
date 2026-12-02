@@ -19,7 +19,8 @@ import requests
 from _db import get_conn, send_error, send_json, verify_token
 
 
-_CTL_TAU = 42.0  # days — Chronic Training Load time constant
+_CTL_TAU = 42.0  # days — Chronic Training Load (fitness) time constant
+_ATL_TAU = 7.0   # days — Acute Training Load (fatigue) time constant
 
 
 def _fetch_all_strava_efforts(token: str) -> list[tuple[str, float]]:
@@ -46,76 +47,70 @@ def _fetch_all_strava_efforts(token: str) -> list[tuple[str, float]]:
     return all_efforts
 
 
-def _recompute_fitness(conn):
-    """Recompute CTL-based fitness score and delta for every activity.
+def _load_series(efforts: list[tuple[str, float]]) -> dict[str, tuple[float, float, float]]:
+    """Daily CTL/ATL from (date, effort) pairs.
 
-    Fetches the full Strava activity history to build an accurate CTL baseline,
-    then applies the scores to activities stored in our DB.
+    Returns {date: (ctl, ctl_delta, atl)} for every date that has an effort,
+    with values *after* all of that day's efforts. Both loads are exponentially
+    weighted averages: decay by exp(-gap/tau) across rest days, then add
+    effort·(1 - exp(-1/tau)).
     """
-    # Full history from Strava for correct CTL baseline
+    k_ctl = 1 - math.exp(-1 / _CTL_TAU)
+    k_atl = 1 - math.exp(-1 / _ATL_TAU)
+    by_date: dict[str, float] = {}
+    for d, e in efforts:
+        by_date[d] = by_date.get(d, 0.0) + (e or 0.0)
+
+    ctl = atl = 0.0
+    prev = None
+    out = {}
+    for d in sorted(by_date):
+        dt = datetime.strptime(d, "%Y-%m-%d")
+        if prev is not None:
+            gap = (dt - prev).days
+            if gap > 0:
+                ctl *= math.exp(-gap / _CTL_TAU)
+                atl *= math.exp(-gap / _ATL_TAU)
+        ctl_before = ctl
+        ctl += by_date[d] * k_ctl
+        atl += by_date[d] * k_atl
+        out[d] = (round(ctl, 1), round(ctl - ctl_before, 1), round(atl, 1))
+        prev = dt
+    return out
+
+
+def _recompute_fitness(conn):
+    """Recompute CTL (fitness), its per-activity delta and ATL (fatigue).
+
+    Fetches the full Strava activity history (all sports, not only the runs we
+    store) to build an accurate baseline, then applies the scores to activities
+    stored in our DB.
+    """
     try:
         token = get_access_token()
         all_efforts = _fetch_all_strava_efforts(token)
     except Exception:
         all_efforts = []
 
-    # Activities in our DB (need id + date for final update)
     with conn.cursor() as cur:
-        cur.execute(
-            "SELECT id, date::text, relative_effort FROM activities ORDER BY date ASC, id ASC"
-        )
-        db_rows = {row[1]: (row[0], row[2]) for row in cur.fetchall()}  # date -> (id, effort)
+        cur.execute("SELECT id, date::text, relative_effort FROM activities ORDER BY date ASC, id ASC")
+        db_rows = cur.fetchall()
 
-    # Build a merged timeline: (date, effort, db_id_or_None)
-    # Use all_efforts for CTL computation; mark which dates map to our DB rows
-    k = 1 - math.exp(-1 / _CTL_TAU)
-    ctl = 0.0
-    prev_date_dt = None
-    updates = []
+    # DB activities missing from the Strava history (edge case) still contribute.
+    strava_dates = {d for d, _ in all_efforts}
+    efforts = list(all_efforts) + [
+        (d, float(effort or 0)) for _id, d, effort in db_rows if d not in strava_dates
+    ]
+    series = _load_series(efforts)
 
-    # Index our DB rows by date for matching
-    db_by_date: dict[str, list[tuple[int, float]]] = {}
-    for date_str, (act_id, effort) in db_rows.items():
-        db_by_date.setdefault(date_str, []).append((act_id, effort or 0))
-
-    for date_str, effort in all_efforts:
-        date_dt = datetime.strptime(date_str, "%Y-%m-%d")
-
-        if prev_date_dt is not None:
-            days_gap = (date_dt - prev_date_dt).days
-            if days_gap > 0:
-                ctl *= math.exp(-days_gap / _CTL_TAU)
-
-        ctl_before = ctl
-        ctl += effort * k
-
-        # If this date has a DB activity, record the score
-        if date_str in db_by_date:
-            for act_id, _eff in db_by_date[date_str]:
-                updates.append((round(ctl, 1), round(ctl - ctl_before, 1), act_id))
-            del db_by_date[date_str]
-
-        prev_date_dt = date_dt
-
-    # Any DB activities not in Strava full history (edge case) — compute from DB data
-    for date_str, entries in sorted(db_by_date.items()):
-        date_dt = datetime.strptime(date_str, "%Y-%m-%d")
-        if prev_date_dt is not None:
-            days_gap = (date_dt - prev_date_dt).days
-            if days_gap > 0:
-                ctl *= math.exp(-days_gap / _CTL_TAU)
-        for act_id, effort in entries:
-            ctl_before = ctl
-            ctl += effort * k
-            updates.append((round(ctl, 1), round(ctl - ctl_before, 1), act_id))
-        prev_date_dt = date_dt
-
+    updates = [(*series[d][:2], series[d][2], act_id) for act_id, d, _e in db_rows if d in series]
     with conn.cursor() as cur:
         cur.executemany(
-            "UPDATE activities SET fitness_score = %s, fitness_delta = %s WHERE id = %s",
+            "UPDATE activities SET fitness_score = %s, fitness_delta = %s, atl_score = %s WHERE id = %s",
             updates,
         )
     conn.commit()
+
 
 CLIENT_ID = os.environ.get("CLIENT_ID")
 CLIENT_SECRET = os.environ.get("CLIENT_SECRET")
@@ -299,7 +294,7 @@ def sync_strava() -> dict:
                 # (cur is a RealDictCursor here — read by alias, not position.)
                 cur.execute(
                     "SELECT COUNT(*) AS total, "
-                    "COUNT(*) FILTER (WHERE fitness_score IS NULL) AS missing "
+                    "COUNT(*) FILTER (WHERE fitness_score IS NULL OR atl_score IS NULL) AS missing "
                     "FROM activities"
                 )
                 counts = cur.fetchone()

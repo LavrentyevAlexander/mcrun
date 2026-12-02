@@ -1,67 +1,70 @@
-"""Tests for CTL fitness score calculation in sync_strava.py.
+"""Tests for CTL/ATL training-load calculation in sync_strava.py.
 
 `api/` is added to sys.path by the repo-root conftest.py.
 """
 import math
 
-from sync_strava import _CTL_TAU
+from sync_strava import _ATL_TAU, _CTL_TAU, _load_series
+
+K_CTL = 1 - math.exp(-1 / _CTL_TAU)
+K_ATL = 1 - math.exp(-1 / _ATL_TAU)
 
 
-def _compute_ctl(efforts: list[tuple[str, float]]) -> list[float]:
-    """Minimal CTL computation mirroring the logic in _recompute_fitness."""
-    from datetime import datetime
-    k = 1 - math.exp(-1 / _CTL_TAU)
-    ctl = 0.0
-    prev_dt = None
-    scores = []
-    for date_str, effort in sorted(efforts, key=lambda x: x[0]):
-        dt = datetime.strptime(date_str, "%Y-%m-%d")
-        if prev_dt is not None:
-            gap = (dt - prev_dt).days
-            if gap > 0:
-                ctl *= math.exp(-gap / _CTL_TAU)
-        ctl += effort * k
-        scores.append(round(ctl, 1))
-        prev_dt = dt
-    return scores
+def _ctl(efforts):
+    s = _load_series(efforts)
+    return [s[d][0] for d in sorted(s)]
 
 
 def test_ctl_single_effort():
-    scores = _compute_ctl([("2024-01-01", 100.0)])
-    k = 1 - math.exp(-1 / _CTL_TAU)
-    assert scores == [round(100.0 * k, 1)]
+    assert _load_series([("2024-01-01", 100.0)]) == {
+        "2024-01-01": (round(100 * K_CTL, 1), round(100 * K_CTL, 1), round(100 * K_ATL, 1)),
+    }
 
 
 def test_ctl_decays_over_time():
-    scores = _compute_ctl([("2024-01-01", 100.0), ("2024-02-01", 0.0)])
-    # Second entry has zero effort — CTL should be lower than first
+    scores = _ctl([("2024-01-01", 100.0), ("2024-02-01", 0.0)])
     assert scores[1] < scores[0]
 
 
 def test_ctl_accumulates_daily_efforts():
-    # Two consecutive days should yield higher CTL than a single day
-    single = _compute_ctl([("2024-01-01", 50.0)])
-    double = _compute_ctl([("2024-01-01", 50.0), ("2024-01-02", 50.0)])
+    single = _ctl([("2024-01-01", 50.0)])
+    double = _ctl([("2024-01-01", 50.0), ("2024-01-02", 50.0)])
     assert double[-1] > single[-1]
 
 
 def test_ctl_zero_effort_no_accumulation():
-    scores = _compute_ctl([("2024-01-01", 0.0), ("2024-01-02", 0.0)])
-    assert scores == [0.0, 0.0]
+    assert _ctl([("2024-01-01", 0.0), ("2024-01-02", 0.0)]) == [0.0, 0.0]
 
 
 def test_ctl_long_gap_approaches_zero():
-    # After 5× tau days with no effort, CTL should be near zero
-    k = 1 - math.exp(-1 / _CTL_TAU)
-    ctl_after_first = 100.0 * k
-    days_gap = int(5 * _CTL_TAU)
-    decayed = round(ctl_after_first * math.exp(-days_gap / _CTL_TAU), 1)
-    scores = _compute_ctl([
-        ("2024-01-01", 100.0),
-        (f"2024-01-{days_gap + 1:02d}" if days_gap < 28 else "2025-01-01", 0.0),
-    ])
-    # Last score should be very small (< 1% of initial)
-    assert scores[-1] < ctl_after_first * 0.01
+    scores = _ctl([("2024-01-01", 100.0), ("2025-01-01", 0.0)])
+    assert scores[-1] < 100 * K_CTL * 0.01
+
+
+def test_same_day_efforts_are_summed():
+    # A run and a strength session on one day: the stored value must include both.
+    split = _load_series([("2024-01-01", 60.0), ("2024-01-01", 40.0)])
+    whole = _load_series([("2024-01-01", 100.0)])
+    assert split == whole
+
+
+def test_atl_reacts_faster_than_ctl():
+    s = _load_series([(f"2024-01-{d:02d}", 100.0) for d in range(1, 8)])
+    ctl, _delta, atl = s["2024-01-07"]
+    assert atl > ctl  # a hard week builds fatigue faster than fitness → negative form
+    # Eight weeks of steady training, then a two-week taper.
+    from datetime import date, timedelta
+    base = [((date(2024, 1, 1) + timedelta(days=i)).isoformat(), 100.0) for i in range(56)]
+    s = _load_series(base + [("2024-03-10", 0.0)])
+    ctl, _delta, atl = s["2024-03-10"]
+    assert atl < ctl  # fatigue clears faster than fitness → positive form
+
+
+def test_delta_is_change_from_decayed_previous_value():
+    s = _load_series([("2024-01-01", 100.0), ("2024-01-03", 50.0)])
+    prev = 100 * K_CTL * math.exp(-2 / _CTL_TAU)
+    assert s["2024-01-03"][1] == round(50 * K_CTL, 1)
+    assert s["2024-01-03"][0] == round(prev + 50 * K_CTL, 1)
 
 
 def test_validate_helper():

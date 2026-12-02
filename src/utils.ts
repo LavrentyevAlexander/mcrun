@@ -207,3 +207,45 @@ export function weekAdherence(
   }
   return { done, total };
 }
+
+// ── Training load (CTL / ATL / TSB) ─────────────────────────────────────
+
+// Must match _CTL_TAU / _ATL_TAU in api/sync_strava.py.
+export const CTL_TAU = 42;
+export const ATL_TAU = 7;
+
+export interface LoadPoint { date: string; ctl: number; atl: number; tsb: number }
+
+/** Daily fitness (CTL), fatigue (ATL) and form (TSB = CTL − ATL) for `days` days
+ *  ending at `today`. Values are stored per activity, so rest days decay the
+ *  last known value exponentially. Days before the first scored activity are skipped. */
+export function trainingLoadSeries(
+  rows: { date: string; fitness_score: number | null; atl_score: number | null }[],
+  today: Date,
+  days: number,
+): LoadPoint[] {
+  const scored = rows
+    .filter((r) => r.fitness_score !== null && r.atl_score !== null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (scored.length === 0) return [];
+  // Last value per date (rows sharing a date carry the same end-of-day values).
+  const byDate = new Map<string, { ctl: number; atl: number }>();
+  for (const r of scored) byDate.set(r.date.slice(0, 10), { ctl: r.fitness_score!, atl: r.atl_score! });
+  const dates = [...byDate.keys()];
+
+  const out: LoadPoint[] = [];
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1));
+  let j = -1;
+  for (let i = 0; i < days; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const ds = localDateStr(d);
+    while (j + 1 < dates.length && dates[j + 1] <= ds) j++;
+    if (j < 0) continue;
+    const last = byDate.get(dates[j])!;
+    const gap = Math.round((d.getTime() - parseLocalDate(dates[j]).getTime()) / 86_400_000);
+    const ctl = last.ctl * Math.exp(-gap / CTL_TAU);
+    const atl = last.atl * Math.exp(-gap / ATL_TAU);
+    out.push({ date: ds, ctl, atl, tsb: ctl - atl });
+  }
+  return out;
+}

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   formatDuration, friendlyError, localDateStr, defaultDate, isTokenExpired,
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
-  workoutType, planStatus, weekAdherence,
+  workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -205,5 +205,31 @@ describe("planStatus / weekAdherence", () => {
   it("counts only decided runs within the week", () => {
     expect(weekAdherence(planned, runDates, "2026-11-30", today)).toEqual({ done: 2, total: 3 });
     expect(weekAdherence(planned, runDates, "2026-11-23", today)).toEqual({ done: 0, total: 1 });
+  });
+});
+
+describe("trainingLoadSeries", () => {
+  const rows = [
+    { date: "2026-11-28", fitness_score: 40, atl_score: 50 },
+    { date: "2026-11-30", fitness_score: 42, atl_score: 60 },
+    { date: "2026-11-30", fitness_score: 42, atl_score: 60 },
+    { date: "2026-12-01", fitness_score: null, atl_score: null },
+  ];
+  const today = new Date(2026, 11, 2);
+  const s = trainingLoadSeries(rows, today, 7);
+
+  it("skips days before the first scored activity", () => {
+    expect(s.map((p) => p.date)).toEqual(["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"]);
+  });
+  it("uses stored values on activity days", () => {
+    expect(s[2]).toEqual({ date: "2026-11-30", ctl: 42, atl: 60, tsb: -18 });
+  });
+  it("decays across rest days", () => {
+    expect(s[1].ctl).toBeCloseTo(40 * Math.exp(-1 / CTL_TAU));
+    expect(s[4].atl).toBeCloseTo(60 * Math.exp(-2 / ATL_TAU));
+    expect(s[4].tsb).toBeCloseTo(s[4].ctl - s[4].atl);
+  });
+  it("returns nothing without scores", () => {
+    expect(trainingLoadSeries([{ date: "2026-12-01", fitness_score: null, atl_score: null }], today, 7)).toEqual([]);
   });
 });

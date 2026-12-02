@@ -10,6 +10,7 @@ export interface Activity {
   relative_effort: number | null;
   fitness_score: number | null;
   fitness_delta: number | null;
+  atl_score: number | null;
   gear: string;
 }
 
