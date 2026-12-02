@@ -95,6 +95,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - The training-load recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score`/`atl_score` — not on every no-op cron tick. It stores end-of-day CTL (`fitness_score`, τ=42) and ATL (`atl_score`, τ=7) per activity via the pure `_load_series`; form (TSB = CTL − ATL) and rest-day decay are derived on the client (`trainingLoadSeries`, taus must match).
 - All outbound `requests` calls pass `timeout=30`.
 - Stream analysis (`api/_streams.py`, called at the end of `sync_strava()`): one Strava streams request per run, so each sync processes ≤15 runs within an ~8 s budget (newest first, then backfill) and stops on HTTP 429. Results: `hr_hist_min` + `hr_hist_sec` (moving seconds per bpm — zones in `HR_ZONES`, `src/constants.tsx`, are applied on the client) and `gap_sec_per_km` (Minetti energy-cost model over `grade_smooth`; Strava's public API has no GAP stream). `streams_fetched_at` marks processed rows, including runs with no streams.
+- HR zone bounds (`api/_zones.py`): Garmin's own zones (`/biometric-service/heartRateZones`, stored in `garmin_metrics.hr_zones` by `sync_garmin`, running entry preferred) → else derived from `lt_hr` (Friel %LTHR: 85/90/95/100) → else `DEFAULT_BOUNDS`. Returned as `hr_zones` by `/api/stats?hr=1`; `HR_ZONES` in `src/constants.tsx` only supplies labels/colours and the fallback.
 - `/api/stats` includes `hr_hist` only with `?hr=1` (Runs tab) to keep the all-time payload small; its ETag covers `streams_fetched_at` too.
 
 ## Garmin calendar (plan vs. actual)
@@ -102,6 +103,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - `garmin_activities` holds **planned workouts**, not completed ones. Garmin drops a scheduled workout from its calendar feed once it's completed, so `_calendar.save_planned` never deletes rows dated today or earlier — they're the only record of the plan. Only future rows Garmin no longer lists (rescheduled/removed) are pruned, and only for months that were fetched successfully.
 - Plan status (`done` / `missed` / `planned`) is derived on the client (`planStatus` in `src/utils.ts`) by matching planned *runs* to Strava runs on the same date. Non-running workouts are `untracked` — Strava sync only stores runs.
 - Dates use `Europe/Podgorica` (`tzdata` in requirements), not UTC.
+- Workout sport comes from the Garmin calendar item (`sportTypeKey` / `sportType` / `activityType` / `workoutType`, normalised by `_calendar.normalize_sport`, mirrored by `normalizeSport` in `src/utils.ts`). The workout name is only a fallback when Garmin reports no sport.
 
 ## UTMB sync notes
 

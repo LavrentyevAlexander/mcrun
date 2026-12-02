@@ -645,6 +645,23 @@ def sync_garmin() -> dict:
                 )
             conn.commit()
 
+        # ── Heart-rate zones (Runs tab time-in-zone) ─────────────────
+        # Stored separately so a failed fetch keeps the last known zones;
+        # stats.py falls back to LTHR-derived zones when none are stored.
+        try:
+            import json
+            from _zones import parse_garmin_zones
+            zones = parse_garmin_zones(client.connectapi("/biometric-service/heartRateZones"))
+            if zones:
+                with get_conn() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE garmin_metrics SET hr_zones = %s WHERE id = 1", (json.dumps(zones),))
+                    conn.commit()
+            else:
+                logging.info("Garmin returned no usable HR zones — LTHR-derived zones will be used")
+        except Exception as e:
+            logging.warning("Garmin HR zones fetch failed: %s", e)
+
         # ── Planned workouts (upcoming calendar) ─────────────────────
         planned_synced = 0
         try:

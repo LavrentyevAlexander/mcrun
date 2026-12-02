@@ -1,5 +1,5 @@
 import type { StatsResponse } from "../../types";
-import { formatDuration, localDateStr, weeklyZoneSeconds, zoneSeconds } from "../../utils";
+import { formatDuration, localDateStr, weeklyZoneSeconds, zoneSeconds, zonesWithBounds } from "../../utils";
 import { HR_ZONES } from "../../constants";
 import Skeleton from "../Skeleton";
 
@@ -76,21 +76,33 @@ export default function RunsTab({
     }
   }
 
+  // Zone bounds come from Garmin (custom zones or lactate threshold) via the API.
+  const zones = zonesWithBounds(HR_ZONES, runsData?.hr_zones?.bounds);
+  const zoneSourceText = !runsData?.hr_zones ? null
+    : runsData.hr_zones.source === "garmin" ? "Zones from Garmin"
+    : runsData.hr_zones.source === "lthr" ? `Zones from lactate threshold ${runsData.hr_zones.lthr} bpm`
+    : "Default zones (no Garmin zones or threshold yet)";
+  const zoneRange = (i: number) => {
+    const lo = i === 0 ? null : zones[i - 1].max;
+    const hi = zones[i].max;
+    return lo === null ? `<${hi}` : hi === Infinity ? `≥${lo}` : `${lo}–${hi - 1}`;
+  };
+
   // HR zones: time in zone from per-second HR (stream histograms). Runs whose
   // streams haven't been analysed yet fall back to counting by average HR.
-  const zoneSec = HR_ZONES.map(() => 0);
-  const zoneCounts = HR_ZONES.map(() => 0);
+  const zoneSec = zones.map(() => 0);
+  const zoneCounts = zones.map(() => 0);
   let runsWithHist = 0, runsWithAvgHr = 0;
   if (runsData) {
     for (const a of runsData.activities) {
       if (a.hr_hist) {
         runsWithHist++;
-        zoneSeconds(a.hr_hist, HR_ZONES).forEach((v, i) => { zoneSec[i] += v; });
+        zoneSeconds(a.hr_hist, zones).forEach((v, i) => { zoneSec[i] += v; });
       }
       if (a.avg_hr != null) {
         runsWithAvgHr++;
-        const z = HR_ZONES.findIndex((zone) => a.avg_hr! < zone.max);
-        zoneCounts[z === -1 ? HR_ZONES.length - 1 : z]++;
+        const z = zones.findIndex((zone) => a.avg_hr! < zone.max);
+        zoneCounts[z === -1 ? zones.length - 1 : z]++;
       }
     }
   }
@@ -98,7 +110,7 @@ export default function RunsTab({
   const zoneValues = useTime ? zoneSec : zoneCounts;
   const zoneTotal = zoneValues.reduce((a, b) => a + b, 0) || 1;
   const easyPct = Math.round((zoneSec.slice(0, EASY_ZONES).reduce((a, b) => a + b, 0) / (zoneSec.reduce((a, b) => a + b, 0) || 1)) * 100);
-  const weeklyZones = runsData ? weeklyZoneSeconds(runsData.activities, HR_ZONES).slice(-WEEKS_SHOWN) : [];
+  const weeklyZones = runsData ? weeklyZoneSeconds(runsData.activities, zones).slice(-WEEKS_SHOWN) : [];
 
   function handleExport() {
     const date = allTime ? "1970-01-01" : afterDate;
@@ -160,9 +172,12 @@ export default function RunsTab({
                   ? <>Time in HR zones · {fmtHours(zoneSec.reduce((a, b) => a + b, 0))} ({runsWithHist} runs)</>
                   : <>HR zone by average HR ({runsWithAvgHr} runs)</>}
               </div>
-              {HR_ZONES.map((z, i) => (
+              {zoneSourceText && <p className="hr-zones-note hr-zones-source">{zoneSourceText}</p>}
+              {zones.map((z, i) => (
                 <div key={z.label} className="hr-zone-row">
-                  <span className="hr-zone-label">{z.label}</span>
+                  <span className="hr-zone-label">
+                    {z.label} <span className="hr-zone-range">{zoneRange(i)}</span>
+                  </span>
                   <div className="hr-zone-bar-wrap">
                     <div
                       className="hr-zone-bar"
@@ -203,8 +218,8 @@ export default function RunsTab({
                         <span className="hr-zone-label">{week.slice(8)}.{week.slice(5, 7)}</span>
                         <div className="hr-weekly-bar">
                           {sec.map((v, i) => v > 0 && (
-                            <div key={i} style={{ flexGrow: v, background: HR_ZONES[i].color }}
-                              title={`${HR_ZONES[i].label}: ${fmtHours(v)} (${Math.round((v / tot) * 100)}%)`} />
+                            <div key={i} style={{ flexGrow: v, background: zones[i].color }}
+                              title={`${zones[i].label}: ${fmtHours(v)} (${Math.round((v / tot) * 100)}%)`} />
                           ))}
                         </div>
                         <span className="hr-zone-count" title="Easy share (Z1–Z2)">{easy}%</span>

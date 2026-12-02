@@ -3,7 +3,7 @@ import {
   formatDuration, friendlyError, localDateStr, defaultDate, isTokenExpired,
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
-  zoneSeconds, weeklyZoneSeconds,
+  zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -175,8 +175,15 @@ describe("parseTimeStr / riegel", () => {
 });
 
 describe("workoutType", () => {
-  it("prefers Garmin's type key", () => {
+  it("prefers Garmin's sport key over the name", () => {
     expect(workoutType("Upper Pull", "running")).toBe("running");
+    expect(workoutType("Фартлек", "trail_running")).toBe("running");
+    expect(workoutType("Длительный бег", "strength_training")).toBe("strength");
+  });
+  it("falls back to the name only when Garmin gave no sport", () => {
+    expect(workoutType("Фартлек", "")).toBe("running");
+    expect(workoutType("Восстановительная", "")).toBe("running");
+    expect(workoutType("Upper Push", "")).toBe("strength");
   });
   it("guesses from the name", () => {
     expect(workoutType("Длительный бег", "")).toBe("running");
@@ -252,5 +259,18 @@ describe("zoneSeconds / weeklyZoneSeconds", () => {
       { week: "2026-11-23", sec: [0, 30, 0] },
       { week: "2026-11-30", sec: [10, 0, 20] },
     ]);
+  });
+});
+
+describe("zonesWithBounds", () => {
+  const zones = [{ label: "Z1", max: 130 }, { label: "Z2", max: 150 }, { label: "Z3", max: Infinity }];
+  it("applies bounds and keeps the top zone open", () => {
+    expect(zonesWithBounds(zones, [146, 163])).toEqual([
+      { label: "Z1", max: 146 }, { label: "Z2", max: 163 }, { label: "Z3", max: Infinity },
+    ]);
+  });
+  it("keeps defaults when bounds are missing or malformed", () => {
+    expect(zonesWithBounds(zones, undefined)).toBe(zones);
+    expect(zonesWithBounds(zones, [140])).toBe(zones);
   });
 });

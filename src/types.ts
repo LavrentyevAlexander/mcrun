@@ -67,9 +67,18 @@ export interface GarminMetrics {
   synced_at: string | null;
 }
 
+export interface HrZonesInfo {
+  /** garmin = user's zones from Garmin; lthr = derived from lactate threshold; default = built-in */
+  source: "garmin" | "lthr" | "default";
+  /** Exclusive upper bounds of Z1–Z4; Z5 is everything above. */
+  bounds: number[];
+  lthr: number | null;
+}
+
 export interface StatsResponse {
   activities: Activity[];
   gear_summary: Record<string, GearInfo>;
+  hr_zones?: HrZonesInfo;
   error?: string;
 }
 

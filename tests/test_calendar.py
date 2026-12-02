@@ -1,6 +1,6 @@
 from datetime import date
 
-from _calendar import month_bounds, months_to_fetch, parse_calendar_items, save_planned
+from _calendar import item_sport, month_bounds, months_to_fetch, normalize_sport, parse_calendar_items, save_planned
 
 
 def test_months_to_fetch_rolls_over_year():
@@ -79,3 +79,36 @@ def test_save_planned_prunes_month_with_no_workouts():
     save_planned(conn, {(2027, 1): []}, "2026-12-02")
     deletes = [p for sql, p in conn.log if sql.startswith("DELETE")]
     assert deletes == [("2026-12-02", "2027-01-01", "2027-01-31", [])]
+
+
+def test_normalize_sport_maps_garmin_keys():
+    assert normalize_sport("running") == "running"
+    assert normalize_sport("trail_running") == "running"
+    assert normalize_sport("TREADMILL_RUNNING") == "running"
+    assert normalize_sport("strength_training") == "strength"
+    assert normalize_sport("road_biking") == "cycling"
+    assert normalize_sport("lap_swimming") == "swimming"
+    assert normalize_sport("yoga") == "other"
+    assert normalize_sport("") == ""
+    assert normalize_sport(None) == ""
+
+
+def test_item_sport_reads_any_garmin_field():
+    assert item_sport({"sportTypeKey": "running"}) == "running"
+    assert item_sport({"sportType": {"sportTypeId": 1, "sportTypeKey": "running"}}) == "running"
+    assert item_sport({"activityType": {"typeKey": "strength_training"}}) == "strength"
+    assert item_sport({"workoutType": "cycling"}) == "cycling"
+    # first non-empty field wins; empty/unknown shapes fall through
+    assert item_sport({"sportTypeKey": "", "activityType": {"typeKey": "running"}}) == "running"
+    assert item_sport({"sportType": 5}) == ""
+    assert item_sport({}) == ""
+
+
+def test_parse_calendar_items_uses_garmin_sport_over_name():
+    raw = {"calendarItems": [
+        # A name with no running keyword: only the Garmin sport says it's a run.
+        {"itemType": "workout", "id": 10, "date": "2026-12-04", "title": "Фартлек", "sportTypeKey": "running"},
+        {"itemType": "workout", "id": 11, "date": "2026-12-05", "title": "Восстановительная"},
+    ]}
+    rows = parse_calendar_items(raw, "2026-12-02")
+    assert [r[3] for r in rows] == ["running", ""]  # "" → client falls back to the name

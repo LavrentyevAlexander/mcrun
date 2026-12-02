@@ -163,12 +163,28 @@ export function riegel(timeSec: number, fromM: number, toM: number, exponent = 1
 
 // ── Calendar: plan vs. actual ───────────────────────────────────────────
 
-/** Workout category from Garmin's type key, or guessed from the workout name. */
+/** Garmin sport key → running/strength/cycling/swimming/other; "" if unknown.
+ *  Mirrors normalize_sport in api/_calendar.py. */
+export function normalizeSport(key: string): string {
+  const k = key.trim().toLowerCase();
+  if (!k) return "";
+  if (k.includes("run")) return "running";
+  if (k.includes("strength") || k.includes("hiit")) return "strength";
+  if (k.includes("cycl") || k.includes("bik") || k.includes("ride")) return "cycling";
+  if (k.includes("swim")) return "swimming";
+  return "other";
+}
+
+const RUN_WORDS = ["бег", "run", "темп", "интервал", "кросс", "фартлек", "длительн", "восстанов", "fartlek", "tempo", "long", "easy"];
+
+/** Workout category from Garmin's sport key; the workout name is only a fallback
+ *  for items where Garmin didn't report a sport. */
 export function workoutType(name: string, type: string): string {
-  if (type) return type;
+  const fromGarmin = normalizeSport(type);
+  if (fromGarmin) return fromGarmin;
   const n = name.toLowerCase();
-  if (n.includes("бег") || n.includes("run") || n.includes("темп") || /\d\s*[хx]\s*\d/.test(n) || n.includes("интервал") || n.includes("кросс")) return "running";
   if (n.includes("upper") || n.includes("lower") || n.includes("push") || n.includes("pull") || n.includes("strength") || n.includes("силов")) return "strength";
+  if (RUN_WORDS.some((w) => n.includes(w)) || /\d\s*[хx]\s*\d/.test(n)) return "running";
   if (n.includes("bike") || n.includes("велос") || n.includes("cycling")) return "cycling";
   if (n.includes("swim") || n.includes("плав")) return "swimming";
   return "other";
@@ -276,4 +292,11 @@ export function weeklyZoneSeconds(
     byWeek[wk] = (byWeek[wk] ?? zones.map(() => 0)).map((v, i) => v + z[i]);
   }
   return Object.keys(byWeek).sort().map((week) => ({ week, sec: byWeek[week] }));
+}
+
+/** Zones with `bounds` (exclusive upper bounds of all but the last zone) applied;
+ *  falls back to the zones' own `max` when bounds are missing or the wrong length. */
+export function zonesWithBounds<Z extends { max: number }>(zones: Z[], bounds: number[] | undefined): Z[] {
+  if (!bounds || bounds.length !== zones.length - 1) return zones;
+  return zones.map((z, i) => ({ ...z, max: i < bounds.length ? bounds[i] : Infinity }));
 }

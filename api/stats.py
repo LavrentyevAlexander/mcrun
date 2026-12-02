@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 import psycopg2.extras
 
 from _db import get_conn, send_error, send_json, verify_token
+from _zones import resolve_zones
 
 
 def format_pace(moving_sec, distance_km):
@@ -48,7 +49,12 @@ class handler(BaseHTTPRequestHandler):
                         "SELECT MAX(synced_at) AS synced, MAX(streams_fetched_at) AS streams FROM activities"
                     )
                     latest = cur.fetchone()
-                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}"
+                    zones_row = None
+                    if with_hr:
+                        cur.execute("SELECT hr_zones, lt_hr, synced_at FROM garmin_metrics WHERE id = 1")
+                        zones_row = cur.fetchone()
+                    garmin_synced = zones_row["synced_at"] if zones_row else None
+                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}:{garmin_synced}"
                     etag = '"' + hashlib.md5(etag_src.encode()).hexdigest() + '"'
                     if self.headers.get("If-None-Match") == etag:
                         self.send_response(304)
@@ -158,7 +164,13 @@ class handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
-            send_json(self, 200, {"activities": activities, "gear_summary": gear_summary},
+            body = {"activities": activities, "gear_summary": gear_summary}
+            if with_hr:
+                body["hr_zones"] = resolve_zones(
+                    zones_row["hr_zones"] if zones_row else None,
+                    zones_row["lt_hr"] if zones_row else None,
+                )
+            send_json(self, 200, body,
                       extra_headers={"ETag": etag, "Cache-Control": "private, no-cache"})
 
         except PermissionError as e:

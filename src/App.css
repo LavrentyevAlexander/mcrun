@@ -1674,6 +1674,8 @@ button.goal-check:hover:not(:disabled) {
 }
 
 .hr-weekly { margin-top: 1rem; }
+.hr-zones-source { margin: -0.3rem 0 0.6rem; }
+.hr-zone-range { color: var(--clr-subtle); font-size: 0.85em; white-space: nowrap; }
 
 /* 100% stacked bar; segments separated by a 2px surface gap */
 .hr-weekly-bar {

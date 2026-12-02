@@ -31,6 +31,37 @@ def month_bounds(year: int, month: int) -> tuple[str, str]:
     return date(year, month, 1).isoformat(), date(year, month, last).isoformat()
 
 
+def normalize_sport(key: str | None) -> str:
+    """Map a Garmin sport/activity type key to running/strength/cycling/swimming/other.
+
+    "" means Garmin didn't say — the client then guesses from the workout name.
+    """
+    k = (key or "").strip().lower()
+    if not k:
+        return ""
+    if "run" in k:  # running, trail_running, treadmill_running, track_running
+        return "running"
+    if "strength" in k or "hiit" in k:
+        return "strength"
+    if "cycl" in k or "bik" in k or "ride" in k:
+        return "cycling"
+    if "swim" in k:
+        return "swimming"
+    return "other"
+
+
+def item_sport(item: dict) -> str:
+    """Sport of a calendar item, from whichever field Garmin filled in."""
+    for field in ("sportTypeKey", "activityTypeKey", "sportType", "activityType", "workoutType"):
+        v = item.get(field)
+        if isinstance(v, dict):
+            v = v.get("sportTypeKey") or v.get("typeKey") or v.get("key")
+        sport = normalize_sport(v if isinstance(v, str) else None)
+        if sport:
+            return sport
+    return ""
+
+
 def parse_calendar_items(raw: dict | None, today_str: str) -> list[tuple]:
     """Planned workouts dated today or later, as
     (garmin_id, date, name, activity_type, distance_km, duration_sec)."""
@@ -44,17 +75,11 @@ def parse_calendar_items(raw: dict | None, today_str: str) -> list[tuple]:
         item_id = item.get("id")
         if not item_id:
             continue
-        act_type_raw = item.get("activityType")
-        act_type = (
-            act_type_raw.get("typeKey")
-            if isinstance(act_type_raw, dict)
-            else str(act_type_raw or "")
-        )
         out.append((
             int(item_id),
             item_date,
             item.get("title") or item.get("workoutName") or "",
-            act_type,
+            item_sport(item),
             round(float(item.get("distance") or 0) / 1000, 2),
             int(item.get("duration") or 0),
         ))

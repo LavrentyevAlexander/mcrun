@@ -23,8 +23,9 @@ export const LOGOS_DARK = ["/logo_black.jpeg", "/logo-2_black.jpeg", "/logo-3_bl
 export const NAV_LOGO = "/sneaker.png";
 export const NAV_LOGO_DARK = "/sneaker_black.jpeg";
 
-/** Heart-rate zones; `max` is exclusive. Applied on the client to per-bpm
- *  histograms, so changing a boundary needs no re-sync. */
+/** Heart-rate zone labels/colours with fallback bounds (`max` exclusive). The
+ *  Runs tab replaces the bounds with Garmin's (see api/_zones.py); the defaults
+ *  must match DEFAULT_BOUNDS there. */
 export const HR_ZONES = [
   { label: "Z1 Recovery",  max: 130, color: "#64b5f6" },
   { label: "Z2 Aerobic",   max: 148, color: "#81c784" },
