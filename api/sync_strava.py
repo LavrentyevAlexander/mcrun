@@ -89,7 +89,8 @@ def _recompute_fitness(conn):
     try:
         token = get_access_token()
         all_efforts = _fetch_all_strava_efforts(token)
-    except Exception:
+    except Exception as e:
+        logging.warning("Strava history fetch failed, computing load from DB efforts only: %s", e)
         all_efforts = []
 
     with conn.cursor() as cur:

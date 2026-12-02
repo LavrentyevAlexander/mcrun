@@ -67,6 +67,71 @@ def test_delta_is_change_from_decayed_previous_value():
     assert s["2024-01-03"][0] == round(prev + 50 * K_CTL, 1)
 
 
+class _FitnessCursor:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, params=None):
+        pass
+
+    def fetchall(self):
+        return self.conn.rows
+
+    def executemany(self, sql, params):
+        self.conn.updates.extend(params)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class _FitnessConn:
+    def __init__(self, rows):
+        self.rows = rows  # (id, date, relative_effort)
+        self.updates = []
+
+    def cursor(self):
+        return _FitnessCursor(self)
+
+    def commit(self):
+        pass
+
+
+def test_recompute_updates_every_activity_on_a_shared_date(monkeypatch):
+    """Two runs on one day (e.g. a double) must both get scores, with the
+    end-of-day values — not just the first one, as a date-keyed dict did."""
+    import sync_strava
+    monkeypatch.setattr(sync_strava, "get_access_token", lambda: "tok")
+    monkeypatch.setattr(sync_strava, "_fetch_all_strava_efforts", lambda tok: [
+        ("2024-01-01", 30.0), ("2024-01-02", 40.0), ("2024-01-02", 20.0),
+    ])
+    conn = _FitnessConn([(1, "2024-01-01", 30), (2, "2024-01-02", 40), (3, "2024-01-02", 20)])
+    sync_strava._recompute_fitness(conn)
+
+    by_id = {u[3]: u[:3] for u in conn.updates}
+    assert set(by_id) == {1, 2, 3}
+    assert by_id[2] == by_id[3]
+    expected = _load_series([("2024-01-01", 30.0), ("2024-01-02", 60.0)])["2024-01-02"]
+    assert by_id[2] == expected
+
+
+def test_recompute_falls_back_to_db_efforts_for_same_day_runs(monkeypatch):
+    """Without Strava history, every DB run on a date still contributes."""
+    import sync_strava
+
+    def boom():
+        raise RuntimeError("strava down")
+
+    monkeypatch.setattr(sync_strava, "get_access_token", boom)
+    conn = _FitnessConn([(1, "2024-01-01", 30), (2, "2024-01-01", 20)])
+    sync_strava._recompute_fitness(conn)
+
+    by_id = {u[3]: u[:3] for u in conn.updates}
+    assert by_id[1] == by_id[2] == _load_series([("2024-01-01", 50.0)])["2024-01-01"]
+
+
 def test_validate_helper():
     """Test the validate() helper from _db.py."""
     from _db import validate
