@@ -555,6 +555,23 @@
 }
 
 /* ════════════════════════════════════════
+   Home training summary
+   ════════════════════════════════════════ */
+.home-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.65rem;
+  width: clamp(280px, 92vw, 640px);
+}
+
+.metric-value--text {
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ════════════════════════════════════════
    Home metrics strip (legacy — unused)
    ════════════════════════════════════════ */
 .home-metrics {
@@ -899,6 +916,44 @@ tbody tr:hover {
 .chart-value      { fill: var(--chart-value); }
 .chart-bar        { fill: var(--chart-bar); }
 .chart-bar--zero  { fill: var(--chart-bar-zero); }
+.chart-bar--partial { fill: var(--chart-bar); opacity: 0.55; }
+.chart-ref        { stroke: var(--chart-value); opacity: 0.6; }
+
+/* Year-to-date cumulative lines: current = brand, last year = blue, older = recessive */
+.cum-line--current  { stroke: var(--chart-bar); }
+.cum-line--previous { stroke: var(--chart-compare); }
+.cum-line--older    { stroke: var(--chart-axis); }
+.cum-dot--current   { fill: var(--chart-bar);  stroke: var(--clr-bg); stroke-width: 2; }
+.cum-dot--previous  { fill: var(--chart-compare);    stroke: var(--clr-bg); stroke-width: 2; }
+
+.chart-caption {
+  text-align: center;
+  margin: 0 0 0.5rem;
+  font-size: var(--font-sm);
+  color: var(--clr-muted);
+}
+.chart-caption b { color: var(--clr-heading); }
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem 1rem;
+  margin-top: 0.4rem;
+  font-size: var(--font-sm);
+  color: var(--clr-muted);
+}
+.cum-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+.cum-swatch--current  { background: var(--chart-bar); }
+.cum-swatch--previous { background: var(--chart-compare); }
+.cum-swatch--older    { background: var(--chart-axis); }
 
 /* ════════════════════════════════════════
    Gear tooltip
@@ -1550,6 +1605,12 @@ button.goal-check:hover:not(:disabled) {
 .hr-zone-count {
   width: 36px;
   text-align: right;
+  font-size: var(--font-sm);
+  color: var(--clr-muted);
+}
+
+.records-note {
+  margin-top: 0.75rem;
   font-size: var(--font-sm);
   color: var(--clr-muted);
 }

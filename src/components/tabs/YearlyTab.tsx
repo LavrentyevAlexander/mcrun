@@ -2,6 +2,9 @@ import { useState } from "react";
 import type { StatsResponse } from "../../types";
 import YearlyChart from "../YearlyChart";
 import MonthlyChart from "../MonthlyChart";
+import WeeklyChart from "../WeeklyChart";
+import CumulativeChart from "../CumulativeChart";
+import { weeklyKm } from "../../utils";
 import Skeleton from "../Skeleton";
 
 interface YearlyTabProps {
@@ -11,7 +14,7 @@ interface YearlyTabProps {
 }
 
 export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }: YearlyTabProps) {
-  const [mileageView, setMileageView] = useState<"yearly" | "monthly">("yearly");
+  const [mileageView, setMileageView] = useState<"yearly" | "monthly" | "weekly" | "cumulative">("yearly");
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
 
   const yearlyKm: Record<string, number> = {};
@@ -42,6 +45,14 @@ export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }:
                 className={mileageView === "monthly" ? "active" : ""}
                 onClick={() => setMileageView("monthly")}
               >Monthly</button>
+              <button
+                className={mileageView === "weekly" ? "active" : ""}
+                onClick={() => setMileageView("weekly")}
+              >Weekly</button>
+              <button
+                className={mileageView === "cumulative" ? "active" : ""}
+                onClick={() => setMileageView("cumulative")}
+              >Year to date</button>
             </div>
             {mileageView === "monthly" && (
               <div className="year-selector">
@@ -56,10 +67,10 @@ export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }:
             )}
           </div>
           <div className="yearly-chart-wrap">
-            {mileageView === "yearly"
-              ? <YearlyChart data={yearlyKm} />
-              : <MonthlyChart data={monthlyKm} year={selectedYear} />
-            }
+            {mileageView === "yearly" && <YearlyChart data={yearlyKm} />}
+            {mileageView === "monthly" && <MonthlyChart data={monthlyKm} year={selectedYear} />}
+            {mileageView === "weekly" && <WeeklyChart data={weeklyKm(allTimeData.activities)} />}
+            {mileageView === "cumulative" && <CumulativeChart rows={allTimeData.activities} years={availableYears} />}
           </div>
         </>
       )}

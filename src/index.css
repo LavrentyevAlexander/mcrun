@@ -66,6 +66,7 @@
   --chart-axis:     #ccc;
   --chart-label:    #aaa;
   --chart-value:    #555;
+  --chart-compare:  #1565c0;      /* comparison series (last year) */
 
   /* Skeleton shimmer */
   --skeleton-1: #f0f0f0;
@@ -141,6 +142,7 @@
   --chart-axis:     #464c55;
   --chart-label:    #7c766e;
   --chart-value:    #a7a19a;
+  --chart-compare:  #3b8fd9;
 
   --skeleton-1: #23262c;
   --skeleton-2: #2e323a;

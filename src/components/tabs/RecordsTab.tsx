@@ -1,5 +1,21 @@
 import type { GarminRecord } from "../../types";
 import Skeleton from "../Skeleton";
+import { formatDuration, parseTimeStr, riegel } from "../../utils";
+
+// Riegel is most reliable when extrapolating from a 5K–half effort.
+const BASIS_MIN_M = 5000;
+const BASIS_MAX_M = 21100;
+
+/** The most recent record in the basis distance range, used for predictions. */
+function pickBasis(records: GarminRecord[]): { rec: GarminRecord; sec: number } | null {
+  let best: { rec: GarminRecord; sec: number } | null = null;
+  for (const r of records) {
+    const sec = parseTimeStr(r.time);
+    if (sec === null || r.distance_m < BASIS_MIN_M || r.distance_m > BASIS_MAX_M || !/^\d{4}-/.test(r.date)) continue;
+    if (!best || r.date > best.rec.date) best = { rec: r, sec };
+  }
+  return best;
+}
 
 interface RecordsTabProps {
   records: GarminRecord[] | null;
@@ -8,6 +24,8 @@ interface RecordsTabProps {
 }
 
 export default function RecordsTab({ records, recordsLoading, recordsError }: RecordsTabProps) {
+  const basis = records ? pickBasis(records) : null;
+
   return (
     <div className="table-compact">
       {recordsError && <p className="error">{recordsError}</p>}
@@ -21,10 +39,17 @@ export default function RecordsTab({ records, recordsLoading, recordsError }: Re
               <th>Pace / min/km</th>
               <th>Date</th>
               <th>Activity</th>
+              {basis && <th>Riegel</th>}
             </tr>
           </thead>
           <tbody>
-            {records.map((r) => (
+            {records.map((r) => {
+              const sec = parseTimeStr(r.time);
+              const predicted = basis && r !== basis.rec && r.distance_m >= BASIS_MIN_M
+                ? Math.round(riegel(basis.sec, basis.rec.distance_m, r.distance_m))
+                : null;
+              const faster = predicted !== null && sec !== null && predicted < sec;
+              return (
               <tr key={r.label}>
                 <td data-label="Distance">{r.label}</td>
                 <td data-label="Time">{r.time}</td>
@@ -35,10 +60,22 @@ export default function RecordsTab({ records, recordsLoading, recordsError }: Re
                     {r.activity_name || "Garmin"}
                   </a>
                 </td>
+                {basis && (
+                  <td data-label="Riegel" style={faster ? { color: "var(--stat-good-fg)", fontWeight: 600 } : undefined}>
+                    {predicted !== null ? formatDuration(predicted) : r === basis.rec ? "basis" : "—"}
+                  </td>
+                )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
+      )}
+      {!recordsLoading && basis && (
+        <p className="records-note">
+          Riegel prediction from {basis.rec.label} {basis.rec.time} ({basis.rec.date.split("-").reverse().join(".")}).
+          Green = predicted faster than the current record.
+        </p>
       )}
     </div>
   );

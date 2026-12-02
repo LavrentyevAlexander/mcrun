@@ -1,6 +1,11 @@
 import { useState } from "react";
 import type { StatsResponse } from "../../types";
 import Skeleton from "../Skeleton";
+import { gearForecast } from "../../utils";
+
+function fmtForecastDate(iso: string): string {
+  return new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 
 interface GearTabProps {
   allTimeData: StatsResponse | null;
@@ -55,6 +60,7 @@ export default function GearTab({
                 <th>Limit km</th>
                 <th>Wear</th>
                 <th>Status</th>
+                <th>Replace by</th>
                 {googleCredential && <th></th>}
               </tr>
             </thead>
@@ -63,6 +69,9 @@ export default function GearTab({
                 .sort(([, a], [, b]) => b.total_km - a.total_km)
                 .map(([name, info]) => {
                   const wear = info.limit_km ? Math.round((info.total_km / info.limit_km) * 100) : null;
+                  const forecast = wear !== null && wear < 100
+                    ? gearForecast(allTimeData.activities, name, info.total_km, info.limit_km, new Date())
+                    : null;
                   const wearColor = wear === null ? undefined
                     : wear < 50 ? "var(--stat-good-fg)"
                     : wear < 70 ? "var(--scale-4)"
@@ -75,6 +84,7 @@ export default function GearTab({
                         <td data-label="Shoe"><input value={gearEditForm.name} onChange={(e) => setGearEditForm((f) => ({ ...f, name: e.target.value }))} style={{ width: "100%" }} /></td>
                         <td>{info.total_km.toFixed(2)}</td>
                         <td data-label="Limit, km"><input type="number" value={gearEditForm.limit_km} onChange={(e) => setGearEditForm((f) => ({ ...f, limit_km: e.target.value }))} style={{ width: "100%" }} /></td>
+                        <td>—</td>
                         <td>—</td>
                         <td>—</td>
                         <td style={{ display: "flex", gap: "0.4rem" }}>
@@ -107,6 +117,11 @@ export default function GearTab({
                         ) : wear !== null ? (
                           <span style={{ background: "var(--ok)", color: "#fff", borderRadius: 4, padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.04em" }}>Active</span>
                         ) : "—"}
+                      </td>
+                      <td data-label="Replace by" title={forecast ? `~${forecast.weeklyKm.toFixed(1)} km/week over the last 8 weeks` : undefined}>
+                        {forecast?.date
+                          ? `${fmtForecastDate(forecast.date)} (~${Math.round(forecast.weeksLeft!)} wk)`
+                          : "—"}
                       </td>
                       {googleCredential && (
                         <td>

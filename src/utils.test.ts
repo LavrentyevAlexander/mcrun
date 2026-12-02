@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { formatDuration, friendlyError, localDateStr, defaultDate, isTokenExpired } from "./utils";
+import {
+  formatDuration, friendlyError, localDateStr, defaultDate, isTokenExpired,
+  weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
+} from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
   const b64 = (o: unknown) =>
@@ -83,5 +86,88 @@ describe("isTokenExpired", () => {
   it("applies the clock-skew window", () => {
     // expires in 10s, default skew is 30s → considered expired
     expect(isTokenExpired(makeJwt({ exp: Math.floor(Date.now() / 1000) + 10 }))).toBe(true);
+  });
+});
+
+describe("weekStart", () => {
+  it("returns the Monday of the week", () => {
+    expect(weekStart(new Date(2026, 11, 2))).toBe("2026-11-30"); // Wed
+    expect(weekStart(new Date(2026, 10, 30))).toBe("2026-11-30"); // Mon
+    expect(weekStart(new Date(2026, 11, 6))).toBe("2026-11-30"); // Sun
+  });
+});
+
+describe("monthToDate", () => {
+  const rows = [
+    { date: "2026-11-01", km: 10 },
+    { date: "2026-11-02", km: 5 },
+    { date: "2026-11-03", km: 7 }, // after same-day cutoff
+    { date: "2026-12-01", km: 12 },
+    { date: "2026-12-02", km: 8 },
+  ];
+  it("compares this month to the same day range of last month", () => {
+    const r = monthToDate(rows, new Date(2026, 11, 2));
+    expect(r.current).toEqual({ km: 20, runs: 2 });
+    expect(r.previous).toEqual({ km: 15, runs: 2 });
+  });
+  it("clamps to the previous month's length", () => {
+    const r = monthToDate([{ date: "2026-02-28", km: 9 }], new Date(2026, 2, 31));
+    expect(r.previous.km).toBe(9);
+  });
+});
+
+describe("weeklyKm / weekVsAverage", () => {
+  const rows = [
+    { date: "2026-11-02", km: 40 },
+    { date: "2026-11-09", km: 30 },
+    { date: "2026-11-16", km: 20 },
+    { date: "2026-11-23", km: 10 },
+    { date: "2026-12-01", km: 15 },
+    { date: "2026-12-02", km: 5 },
+  ];
+  it("groups by Monday", () => {
+    expect(weeklyKm(rows)["2026-11-30"]).toBe(20);
+  });
+  it("averages the previous full weeks", () => {
+    expect(weekVsAverage(rows, new Date(2026, 11, 2))).toEqual({ current: 20, average: 25 });
+  });
+});
+
+describe("cumulativeYearKm", () => {
+  it("accumulates by day of year", () => {
+    const c = cumulativeYearKm([{ date: "2026-01-01", km: 5 }, { date: "2026-01-03", km: 3 }, { date: "2025-01-02", km: 99 }], 2026, 4);
+    expect(c).toEqual([5, 5, 8, 8, 8]);
+  });
+});
+
+describe("gearForecast", () => {
+  const today = new Date(2026, 11, 2);
+  const rows = [
+    { date: "2026-11-20", km: 48, gear: "Boston 12" },
+    { date: "2026-11-25", km: 48, gear: "Boston 12" },
+    { date: "2026-11-25", km: 50, gear: "Other" },
+    { date: "2026-01-01", km: 500, gear: "Boston 12" }, // outside the window
+  ];
+  it("projects weeks to the limit", () => {
+    const f = gearForecast(rows, "Boston 12", 595, 700, today);
+    expect(f.weeklyKm).toBe(12);
+    expect(f.weeksLeft).toBeCloseTo(8.75);
+    expect(f.date).toBe("2027-02-01");
+  });
+  it("returns no date without a limit or recent use", () => {
+    expect(gearForecast(rows, "Boston 12", 595, null, today).date).toBeNull();
+    expect(gearForecast(rows, "Unused", 100, 700, today).date).toBeNull();
+  });
+});
+
+describe("parseTimeStr / riegel", () => {
+  it("parses mm:ss and h:mm:ss", () => {
+    expect(parseTimeStr("46:24")).toBe(2784);
+    expect(parseTimeStr("1:48:58")).toBe(6538);
+    expect(parseTimeStr("—")).toBeNull();
+  });
+  it("predicts a half marathon from 10K", () => {
+    const t = riegel(2784, 10000, 21097.5);
+    expect(Math.round(t / 60)).toBe(102); // ~1:42
   });
 });

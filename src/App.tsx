@@ -135,6 +135,8 @@ export default function App() {
   useEffect(() => {
     fetchSyncStatus();
     fetchAllTime();
+    // Home summary shows today's planned workout, so load the calendar up front.
+    initTab("calendar");
     if (googleCredential) {
       fetchGarminMetrics();
       fetchUtmbStats();
@@ -581,7 +583,7 @@ export default function App() {
 
           {/* ── HOME ── */}
           {activeTab === "home" && (
-            <HomeTab theme={theme} />
+            <HomeTab theme={theme} allTimeData={allTimeData} calendarEvents={calendarEvents} />
           )}
 
           {/* ── HEALTH ── */}

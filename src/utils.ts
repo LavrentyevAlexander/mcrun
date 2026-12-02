@@ -52,3 +52,111 @@ export function isTokenExpired(token: string | null | undefined, skewSec = 30): 
   if (!exp) return true;
   return Date.now() / 1000 >= exp - skewSec;
 }
+
+// ── Training summaries (pure, operate on Activity-like rows) ─────────────
+
+type KmRow = { date: string; km: number };
+
+function parseLocalDate(s: string): Date {
+  const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** Monday of the week containing `d`, as YYYY-MM-DD. */
+export function weekStart(d: Date): string {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return localDateStr(x);
+}
+
+export interface PeriodTotals { km: number; runs: number }
+
+/** This month from the 1st to today vs the previous month over the same day range. */
+export function monthToDate(rows: KmRow[], today: Date): { current: PeriodTotals; previous: PeriodTotals } {
+  const day = today.getDate();
+  const curStart = localDateStr(new Date(today.getFullYear(), today.getMonth(), 1));
+  const curEnd = localDateStr(today);
+  const prevLastDay = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
+  const prevStart = localDateStr(new Date(today.getFullYear(), today.getMonth() - 1, 1));
+  const prevEnd = localDateStr(new Date(today.getFullYear(), today.getMonth() - 1, Math.min(day, prevLastDay)));
+  const current = { km: 0, runs: 0 };
+  const previous = { km: 0, runs: 0 };
+  for (const r of rows) {
+    const d = r.date.slice(0, 10);
+    if (d >= curStart && d <= curEnd) { current.km += r.km; current.runs++; }
+    else if (d >= prevStart && d <= prevEnd) { previous.km += r.km; previous.runs++; }
+  }
+  return { current, previous };
+}
+
+/** km per week, keyed by the week's Monday. */
+export function weeklyKm(rows: KmRow[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    const k = weekStart(parseLocalDate(r.date));
+    out[k] = (out[k] || 0) + r.km;
+  }
+  return out;
+}
+
+/** Current week's km vs the average of the previous `weeks` full weeks. */
+export function weekVsAverage(rows: KmRow[], today: Date, weeks = 4): { current: number; average: number } {
+  const byWeek = weeklyKm(rows);
+  const thisMonday = parseLocalDate(weekStart(today));
+  let sum = 0;
+  for (let i = 1; i <= weeks; i++) {
+    const m = new Date(thisMonday);
+    m.setDate(m.getDate() - 7 * i);
+    sum += byWeek[localDateStr(m)] || 0;
+  }
+  return { current: byWeek[localDateStr(thisMonday)] || 0, average: sum / weeks };
+}
+
+/** Cumulative km by day-of-year (index 0 = Jan 1) for `year`, up to `untilDay` (inclusive). */
+export function cumulativeYearKm(rows: KmRow[], year: number, untilDay = 365): number[] {
+  const daily = new Array(untilDay + 1).fill(0);
+  const jan1 = new Date(year, 0, 1).getTime();
+  for (const r of rows) {
+    if (!r.date.startsWith(`${year}-`)) continue;
+    const idx = Math.round((parseLocalDate(r.date).getTime() - jan1) / 86_400_000);
+    if (idx >= 0 && idx <= untilDay) daily[idx] += r.km;
+  }
+  for (let i = 1; i < daily.length; i++) daily[i] += daily[i - 1];
+  return daily;
+}
+
+export interface GearForecast { weeklyKm: number; weeksLeft: number | null; date: string | null }
+
+/** Projected date a shoe reaches its limit, from its average weekly km over the last `weeks` weeks. */
+export function gearForecast(
+  rows: (KmRow & { gear: string })[],
+  gear: string,
+  totalKm: number,
+  limitKm: number | null,
+  today: Date,
+  weeks = 8,
+): GearForecast {
+  const from = new Date(today);
+  from.setDate(from.getDate() - 7 * weeks);
+  const fromStr = localDateStr(from);
+  const recent = rows.filter((r) => r.gear === gear && r.date.slice(0, 10) > fromStr)
+    .reduce((s, r) => s + r.km, 0);
+  const weekly = recent / weeks;
+  if (!limitKm || weekly <= 0) return { weeklyKm: weekly, weeksLeft: null, date: null };
+  const weeksLeft = Math.max(0, (limitKm - totalKm) / weekly);
+  const d = new Date(today);
+  d.setDate(d.getDate() + Math.round(weeksLeft * 7));
+  return { weeklyKm: weekly, weeksLeft, date: localDateStr(d) };
+}
+
+/** "46:24" / "1:48:58" → seconds; null if unparseable. */
+export function parseTimeStr(s: string): number | null {
+  const parts = s.trim().split(":").map(Number);
+  if (parts.length < 2 || parts.length > 3 || parts.some((p) => !Number.isFinite(p))) return null;
+  return parts.reduce((acc, p) => acc * 60 + p, 0);
+}
+
+/** Riegel race-time prediction: T2 = T1 · (D2/D1)^1.06. */
+export function riegel(timeSec: number, fromM: number, toM: number, exponent = 1.06): number {
+  return timeSec * Math.pow(toM / fromM, exponent);
+}

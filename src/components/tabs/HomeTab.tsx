@@ -4,6 +4,8 @@ import {
   WiFog, WiSprinkle, WiRain, WiSnow, WiShowers, WiThunderstorm, WiCloud,
 } from "react-icons/wi";
 import { LOGOS, LOGOS_DARK } from "../../constants";
+import type { GarminActivity, StatsResponse } from "../../types";
+import { formatDuration, gearForecast, localDateStr, monthToDate, weekVsAverage } from "../../utils";
 
 const PODGORICA = { lat: 42.4411, lon: 19.2636 };
 const WEATHER_CACHE_KEY = "weather:podgorica";
@@ -156,7 +158,108 @@ function WeatherStrip() {
   );
 }
 
-export default function HomeTab({ theme }: { theme: "light" | "dark" }) {
+const MONTHS_RU = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+const GEAR_WARN_PCT = 85;
+const GEAR_WARN_WEEKS = 6;
+
+function shortDate(iso: string): string {
+  const [, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS_RU[m - 1]}`;
+}
+
+function deltaPct(cur: number, prev: number): number | null {
+  return prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
+}
+
+function Delta({ pct }: { pct: number | null }) {
+  if (pct === null) return null;
+  const color = pct >= 0 ? "var(--stat-good-fg)" : "var(--stat-warn-fg)";
+  return <span style={{ color, fontWeight: 600 }}>{pct > 0 ? "+" : ""}{pct}%</span>;
+}
+
+interface TrainingSummaryProps {
+  allTimeData: StatsResponse | null;
+  calendarEvents: GarminActivity[] | null;
+}
+
+function TrainingSummary({ allTimeData, calendarEvents }: TrainingSummaryProps) {
+  if (!allTimeData) return null;
+  const today = new Date();
+  const todayStr = localDateStr(today);
+  const acts = allTimeData.activities;
+
+  const planned = (calendarEvents ?? []).filter((e) => e.date === todayStr);
+  const doneKm = acts.filter((a) => a.date === todayStr).reduce((s, a) => s + a.km, 0);
+
+  const month = monthToDate(acts, today);
+  const week = weekVsAverage(acts, today);
+
+  const gearAlerts = Object.entries(allTimeData.gear_summary)
+    .map(([name, g]) => {
+      const wear = g.limit_km ? (g.total_km / g.limit_km) * 100 : null;
+      const f = gearForecast(acts, name, g.total_km, g.limit_km, today);
+      return { name, wear, f };
+    })
+    .filter(({ wear, f }) => wear !== null && wear < 100 &&
+      (wear >= GEAR_WARN_PCT || (f.weeksLeft !== null && f.weeksLeft <= GEAR_WARN_WEEKS)))
+    .sort((a, b) => (b.wear ?? 0) - (a.wear ?? 0));
+
+  return (
+    <div className="home-summary">
+      <div className="metric-card">
+        <span className="metric-label">Сегодня</span>
+        {planned.length > 0 ? planned.map((p) => (
+          <span key={p.id} className="metric-value metric-value--text">{p.name || p.activity_type}</span>
+        )) : (
+          <span className="metric-value metric-value--text">{calendarEvents ? "Нет плана" : "—"}</span>
+        )}
+        <span className="metric-sub">
+          {doneKm > 0
+            ? `Выполнено: ${doneKm.toFixed(1)} км`
+            : planned[0]?.duration_sec ? `План: ${formatDuration(planned[0].duration_sec)}` : "\u00a0"}
+        </span>
+      </div>
+
+      <div className="metric-card">
+        <span className="metric-label">Месяц</span>
+        <span className="metric-value">{Math.round(month.current.km)} км</span>
+        <span className="metric-sub">
+          прошлый на {today.getDate()}-е: {Math.round(month.previous.km)} км{" "}
+          <Delta pct={deltaPct(month.current.km, month.previous.km)} />
+        </span>
+      </div>
+
+      <div className="metric-card">
+        <span className="metric-label">Неделя</span>
+        <span className="metric-value">{Math.round(week.current)} км</span>
+        <span className="metric-sub">
+          среднее за 4 нед: {Math.round(week.average)} км
+        </span>
+      </div>
+
+      <div className="metric-card">
+        <span className="metric-label">Обувь</span>
+        {gearAlerts.length === 0 ? (
+          <>
+            <span className="metric-value metric-value--text">Всё в норме</span>
+            <span className="metric-sub">&nbsp;</span>
+          </>
+        ) : gearAlerts.slice(0, 2).map(({ name, wear, f }) => (
+          <span key={name} className="metric-sub">
+            <b style={{ color: "var(--stat-warn-fg)" }}>{name}</b> {Math.round(wear!)}%
+            {f.date && <> · замена ~{shortDate(f.date)}</>}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface HomeTabProps extends TrainingSummaryProps {
+  theme: "light" | "dark";
+}
+
+export default function HomeTab({ theme, allTimeData, calendarEvents }: HomeTabProps) {
   const [logoIdx, setLogoIdx] = useState(0);
   const logos = theme === "dark" ? LOGOS_DARK : LOGOS;
   const cycleLogo = () => setLogoIdx((i) => (i + 1) % logos.length);
@@ -177,6 +280,7 @@ export default function HomeTab({ theme }: { theme: "light" | "dark" }) {
         </blockquote>
       </div>
       <WeatherStrip />
+      <TrainingSummary allTimeData={allTimeData} calendarEvents={calendarEvents} />
     </div>
   );
 }
