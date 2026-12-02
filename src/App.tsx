@@ -233,7 +233,7 @@ export default function App() {
     setRunsData(null);
     try {
       const date = allTime ? "1970-01-01" : afterDate;
-      const res = await fetch(`/api/stats?after_date=${date}`);
+      const res = await fetch(`/api/stats?after_date=${date}&hr=1`);
       const json: StatsResponse = await res.json();
       if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
       setRunsData(json);

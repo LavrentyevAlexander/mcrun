@@ -3,6 +3,7 @@ import {
   formatDuration, friendlyError, localDateStr, defaultDate, isTokenExpired,
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
+  zoneSeconds, weeklyZoneSeconds,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -231,5 +232,25 @@ describe("trainingLoadSeries", () => {
   });
   it("returns nothing without scores", () => {
     expect(trainingLoadSeries([{ date: "2026-12-01", fitness_score: null, atl_score: null }], today, 7)).toEqual([]);
+  });
+});
+
+describe("zoneSeconds / weeklyZoneSeconds", () => {
+  const zones = [{ max: 130 }, { max: 150 }, { max: Infinity }];
+  it("buckets each bpm into its zone (max exclusive)", () => {
+    expect(zoneSeconds({ min: 128, sec: [1, 2, 3] }, zones)).toEqual([3, 3, 0]);
+    expect(zoneSeconds({ min: 149, sec: [5, 7] }, zones)).toEqual([0, 5, 7]);
+  });
+  it("sums by week and skips runs without a histogram", () => {
+    const rows = [
+      { date: "2026-12-01", hr_hist: { min: 120, sec: [10] } },
+      { date: "2026-12-02", hr_hist: { min: 160, sec: [20] } },
+      { date: "2026-11-25", hr_hist: { min: 140, sec: [30] } },
+      { date: "2026-11-26", hr_hist: null },
+    ];
+    expect(weeklyZoneSeconds(rows, zones)).toEqual([
+      { week: "2026-11-23", sec: [0, 30, 0] },
+      { week: "2026-11-30", sec: [10, 0, 20] },
+    ]);
   });
 });

@@ -318,8 +318,18 @@ def sync_strava() -> dict:
         else:
             logging.info("Strava sync: no new activities, skipping fitness recompute")
 
-        logging.info("Strava sync complete: %d activities", synced)
-        return {"synced": synced}
+        # ── Stream analysis (HR time-in-zone, GAP) ────────────────────
+        # Non-critical, rate-limited backfill: a small batch per run.
+        streams_done = 0
+        try:
+            from _streams import sync_streams
+            with get_conn() as streams_conn:
+                streams_done = sync_streams(streams_conn, token)
+        except Exception as streams_err:
+            logging.warning("Streams analysis failed (activities saved): %s", streams_err)
+
+        logging.info("Strava sync complete: %d activities, %d streams analysed", synced, streams_done)
+        return {"synced": synced, "streams": streams_done}
 
     except Exception as e:
         try:

@@ -29,6 +29,9 @@ class handler(BaseHTTPRequestHandler):
             if after_date is None:
                 after_date = f"{datetime.now().year}-01-01"
             fmt = query.get("format", [None])[0]
+            # Per-bpm HR histograms are only needed by the Runs tab — opt-in to keep
+            # the all-time payload small.
+            with_hr = query.get("hr", ["0"])[0] == "1"
 
             # CSV export requires auth
             if fmt == "csv":
@@ -39,11 +42,14 @@ class handler(BaseHTTPRequestHandler):
 
             with get_conn() as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                    # Compute ETag from the latest synced_at timestamp so the
-                    # response is considered fresh until the next sync.
-                    cur.execute("SELECT MAX(synced_at) FROM activities")
-                    latest_synced = cur.fetchone()["max"]
-                    etag = '"' + hashlib.md5(f"{after_date}:{latest_synced}".encode()).hexdigest() + '"'
+                    # Compute ETag from the latest sync / stream-analysis timestamps so
+                    # the response is considered fresh until either changes.
+                    cur.execute(
+                        "SELECT MAX(synced_at) AS synced, MAX(streams_fetched_at) AS streams FROM activities"
+                    )
+                    latest = cur.fetchone()
+                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}"
+                    etag = '"' + hashlib.md5(etag_src.encode()).hexdigest() + '"'
                     if self.headers.get("If-None-Match") == etag:
                         self.send_response(304)
                         self.send_header("ETag", etag)
@@ -64,6 +70,9 @@ class handler(BaseHTTPRequestHandler):
                                a.fitness_score,
                                a.fitness_delta,
                                a.atl_score,
+                               a.gap_sec_per_km,
+                               a.hr_hist_min,
+                               a.hr_hist_sec,
                                g.name AS gear_name
                         FROM activities a
                         LEFT JOIN gear g ON g.id = a.gear_id
@@ -102,9 +111,14 @@ class handler(BaseHTTPRequestHandler):
                         "fitness_score": round(r["fitness_score"]) if r["fitness_score"] is not None else None,
                         "fitness_delta": round(r["fitness_delta"]) if r["fitness_delta"] is not None else None,
                         "atl_score": round(r["atl_score"], 1) if r["atl_score"] is not None else None,
+                        "gap_pace": format_pace(r["gap_sec_per_km"], 1) if r["gap_sec_per_km"] else None,
                         "gear": r["gear_name"] or "",
                     }
                 )
+                if with_hr:
+                    activities[-1]["hr_hist"] = (
+                        {"min": r["hr_hist_min"], "sec": r["hr_hist_sec"]} if r["hr_hist_sec"] else None
+                    )
 
             gear_summary = {
                 g["name"]: {

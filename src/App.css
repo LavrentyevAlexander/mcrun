@@ -1658,6 +1658,35 @@ button.goal-check:hover:not(:disabled) {
   color: var(--clr-muted);
 }
 
+.hr-zones-split {
+  margin: 0.6rem 0 0;
+  font-size: var(--font-sm);
+  color: var(--clr-muted);
+}
+.hr-zones-split b { color: var(--clr-heading); }
+.hr-split-ok   { color: var(--stat-good-fg); }
+.hr-split-warn { color: var(--stat-warn-fg); }
+
+.hr-zones-note {
+  margin: 0.3rem 0 0;
+  font-size: 0.75rem;
+  color: var(--clr-subtle);
+}
+
+.hr-weekly { margin-top: 1rem; }
+
+/* 100% stacked bar; segments separated by a 2px surface gap */
+.hr-weekly-bar {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--clr-surface-2);
+}
+.hr-weekly-bar > div { min-width: 2px; }
+
 .records-note {
   margin-top: 0.75rem;
   font-size: var(--font-sm);

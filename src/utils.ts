@@ -249,3 +249,31 @@ export function trainingLoadSeries(
   }
   return out;
 }
+
+// ── Heart-rate zones from per-bpm histograms ────────────────────────────
+
+/** Seconds per zone for one histogram; zones are ordered with exclusive `max`. */
+export function zoneSeconds(hist: { min: number; sec: number[] }, zones: { max: number }[]): number[] {
+  const out = zones.map(() => 0);
+  hist.sec.forEach((s, i) => {
+    const bpm = hist.min + i;
+    const z = zones.findIndex((zone) => bpm < zone.max);
+    out[z === -1 ? zones.length - 1 : z] += s;
+  });
+  return out;
+}
+
+/** Seconds per zone per week (keyed by Monday), oldest first. */
+export function weeklyZoneSeconds(
+  rows: { date: string; hr_hist?: { min: number; sec: number[] } | null }[],
+  zones: { max: number }[],
+): { week: string; sec: number[] }[] {
+  const byWeek: Record<string, number[]> = {};
+  for (const r of rows) {
+    if (!r.hr_hist) continue;
+    const wk = weekStart(parseLocalDate(r.date));
+    const z = zoneSeconds(r.hr_hist, zones);
+    byWeek[wk] = (byWeek[wk] ?? zones.map(() => 0)).map((v, i) => v + z[i]);
+  }
+  return Object.keys(byWeek).sort().map((week) => ({ week, sec: byWeek[week] }));
+}

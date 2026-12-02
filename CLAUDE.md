@@ -47,6 +47,7 @@ The frontend stores the Google credential JWT in `localStorage` and sends it as 
 | `api/_db.py`             | Shared DB/auth/request helpers.                                  |
 | `api/_utmb.py`           | UTMB Index + race history sync logic (public UTMB World Series API). Not a deployed endpoint — see note below. |
 | `api/stats.py`           | Main read endpoint — activities + gear summary (+ CSV export).   |
+| `api/_streams.py`        | Strava streams → HR histogram + GAP, batched backfill. Not a deployed endpoint. |
 | `api/gear.py`            | Gear CRUD (POST add, PATCH update). Requires auth.               |
 | `api/competitions.py`    | Competition CRUD. Requires auth.                                 |
 | `api/sync_strava.py`     | Incremental Strava sync + CTL fitness recompute. Requires auth.  |
@@ -64,7 +65,8 @@ The frontend stores the Google credential JWT in `localStorage` and sends it as 
 gear          id, strava_id (nullable), name, total_km, limit_km, image_url, synced_at
 activities    id, strava_id, date, name, distance_km, elapsed_sec, moving_sec,
               avg_hr, elevation_m, relative_effort, fitness_score, fitness_delta,
-              atl_score, gear_id → gear.id
+              atl_score, hr_hist_min, hr_hist_sec, gap_sec_per_km,
+              streams_fetched_at, gear_id → gear.id
 personal_records  label, distance_m, time_sec, date, garmin_activity_id, activity_name
 competitions  id, competition, date, distance, time, rank, link, created_at
 sync_log      source, status, records_synced, error_detail, started_at, finished_at
@@ -92,6 +94,8 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - Manually added gear has `strava_id = NULL` (allowed after migration 003).
 - The training-load recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score`/`atl_score` — not on every no-op cron tick. It stores end-of-day CTL (`fitness_score`, τ=42) and ATL (`atl_score`, τ=7) per activity via the pure `_load_series`; form (TSB = CTL − ATL) and rest-day decay are derived on the client (`trainingLoadSeries`, taus must match).
 - All outbound `requests` calls pass `timeout=30`.
+- Stream analysis (`api/_streams.py`, called at the end of `sync_strava()`): one Strava streams request per run, so each sync processes ≤15 runs within an ~8 s budget (newest first, then backfill) and stops on HTTP 429. Results: `hr_hist_min` + `hr_hist_sec` (moving seconds per bpm — zones in `HR_ZONES`, `src/constants.tsx`, are applied on the client) and `gap_sec_per_km` (Minetti energy-cost model over `grade_smooth`; Strava's public API has no GAP stream). `streams_fetched_at` marks processed rows, including runs with no streams.
+- `/api/stats` includes `hr_hist` only with `?hr=1` (Runs tab) to keep the all-time payload small; its ETag covers `streams_fetched_at` too.
 
 ## Garmin calendar (plan vs. actual)
 

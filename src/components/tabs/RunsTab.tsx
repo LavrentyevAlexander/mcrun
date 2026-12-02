@@ -1,5 +1,6 @@
 import type { StatsResponse } from "../../types";
-import { formatDuration, localDateStr } from "../../utils";
+import { formatDuration, localDateStr, weeklyZoneSeconds, zoneSeconds } from "../../utils";
+import { HR_ZONES } from "../../constants";
 import Skeleton from "../Skeleton";
 
 function effortColor(effort: number | null, avg: number | null): string | undefined {
@@ -13,13 +14,15 @@ function effortColor(effort: number | null, avg: number | null): string | undefi
   return "var(--scale-6)";
 }
 
-const HR_ZONES = [
-  { label: "Z1 Recovery",  max: 130, color: "#64b5f6" },
-  { label: "Z2 Aerobic",   max: 148, color: "#81c784" },
-  { label: "Z3 Tempo",     max: 162, color: "#ffb74d" },
-  { label: "Z4 Threshold", max: 174, color: "#ef6c00" },
-  { label: "Z5 Max",       max: Infinity, color: "#c62828" },
-];
+// 80/20 split: Z1–Z2 count as easy, Z3+ as moderate/hard.
+const EASY_ZONES = 2;
+const WEEKS_SHOWN = 12;
+
+function fmtHours(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
 
 interface RunsTabProps {
   runsData: StatsResponse | null;
@@ -73,19 +76,29 @@ export default function RunsTab({
     }
   }
 
-  // HR zone distribution
+  // HR zones: time in zone from per-second HR (stream histograms). Runs whose
+  // streams haven't been analysed yet fall back to counting by average HR.
+  const zoneSec = HR_ZONES.map(() => 0);
   const zoneCounts = HR_ZONES.map(() => 0);
-  let totalWithHr = 0;
+  let runsWithHist = 0, runsWithAvgHr = 0;
   if (runsData) {
     for (const a of runsData.activities) {
-      if (a.avg_hr == null) continue;
-      totalWithHr++;
-      for (let i = 0; i < HR_ZONES.length; i++) {
-        if (a.avg_hr < HR_ZONES[i].max) { zoneCounts[i]++; break; }
+      if (a.hr_hist) {
+        runsWithHist++;
+        zoneSeconds(a.hr_hist, HR_ZONES).forEach((v, i) => { zoneSec[i] += v; });
+      }
+      if (a.avg_hr != null) {
+        runsWithAvgHr++;
+        const z = HR_ZONES.findIndex((zone) => a.avg_hr! < zone.max);
+        zoneCounts[z === -1 ? HR_ZONES.length - 1 : z]++;
       }
     }
   }
-  const maxZoneCount = Math.max(...zoneCounts, 1);
+  const useTime = runsWithHist > 0;
+  const zoneValues = useTime ? zoneSec : zoneCounts;
+  const zoneTotal = zoneValues.reduce((a, b) => a + b, 0) || 1;
+  const easyPct = Math.round((zoneSec.slice(0, EASY_ZONES).reduce((a, b) => a + b, 0) / (zoneSec.reduce((a, b) => a + b, 0) || 1)) * 100);
+  const weeklyZones = runsData ? weeklyZoneSeconds(runsData.activities, HR_ZONES).slice(-WEEKS_SHOWN) : [];
 
   function handleExport() {
     const date = allTime ? "1970-01-01" : afterDate;
@@ -140,9 +153,13 @@ export default function RunsTab({
             {totalKm.toFixed(2)} km &mdash; {formatDuration(totalSec)}
           </p>
 
-          {totalWithHr > 0 && (
+          {(useTime || runsWithAvgHr > 0) && (
             <div className="hr-zones">
-              <div className="hr-zones-title">HR zone distribution ({totalWithHr} runs)</div>
+              <div className="hr-zones-title">
+                {useTime
+                  ? <>Time in HR zones · {fmtHours(zoneSec.reduce((a, b) => a + b, 0))} ({runsWithHist} runs)</>
+                  : <>HR zone by average HR ({runsWithAvgHr} runs)</>}
+              </div>
               {HR_ZONES.map((z, i) => (
                 <div key={z.label} className="hr-zone-row">
                   <span className="hr-zone-label">{z.label}</span>
@@ -150,14 +167,52 @@ export default function RunsTab({
                     <div
                       className="hr-zone-bar"
                       style={{
-                        width: `${Math.round((zoneCounts[i] / maxZoneCount) * 100)}%`,
+                        width: `${Math.round((zoneValues[i] / zoneTotal) * 100)}%`,
                         background: z.color,
                       }}
                     />
                   </div>
-                  <span className="hr-zone-count">{zoneCounts[i]}</span>
+                  <span className="hr-zone-count">
+                    {useTime ? `${Math.round((zoneValues[i] / zoneTotal) * 100)}%` : zoneValues[i]}
+                  </span>
                 </div>
               ))}
+
+              {useTime && (
+                <p className="hr-zones-split">
+                  Easy (Z1–Z2) <b>{easyPct}%</b> · Moderate/hard (Z3–Z5) <b>{100 - easyPct}%</b>
+                  <span className={easyPct >= 75 ? "hr-split-ok" : "hr-split-warn"}>
+                    {easyPct >= 75 ? " — close to 80/20" : " — less easy running than 80/20"}
+                  </span>
+                </p>
+              )}
+              {useTime && runsWithHist < runsData.activities.length && (
+                <p className="hr-zones-note">
+                  {runsData.activities.length - runsWithHist} runs not analysed yet — HR streams are backfilled a few per hourly sync.
+                </p>
+              )}
+
+              {weeklyZones.length > 1 && (
+                <div className="hr-weekly">
+                  <div className="hr-zones-title">Weekly zone mix</div>
+                  {weeklyZones.map(({ week, sec }) => {
+                    const tot = sec.reduce((a, b) => a + b, 0) || 1;
+                    const easy = Math.round(((sec[0] + sec[1]) / tot) * 100);
+                    return (
+                      <div key={week} className="hr-zone-row">
+                        <span className="hr-zone-label">{week.slice(8)}.{week.slice(5, 7)}</span>
+                        <div className="hr-weekly-bar">
+                          {sec.map((v, i) => v > 0 && (
+                            <div key={i} style={{ flexGrow: v, background: HR_ZONES[i].color }}
+                              title={`${HR_ZONES[i].label}: ${fmtHours(v)} (${Math.round((v / tot) * 100)}%)`} />
+                          ))}
+                        </div>
+                        <span className="hr-zone-count" title="Easy share (Z1–Z2)">{easy}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -170,6 +225,7 @@ export default function RunsTab({
                   <th>Dist / km</th>
                   <th>Time</th>
                   <th>Pace / min/km</th>
+                  <th title="Grade-adjusted pace">GAP</th>
                   <th>HR / bpm</th>
                   <th>Elev / m</th>
                   <th>Effort</th>
@@ -188,6 +244,7 @@ export default function RunsTab({
                     <td data-label="Dist / km">{a.km.toFixed(2)}</td>
                     <td data-label="Time">{formatDuration(a.elapsed_sec)}</td>
                     <td data-label="Pace / min/km">{a.avg_pace ?? "—"}</td>
+                    <td data-label="GAP">{a.gap_pace ?? "—"}</td>
                     <td data-label="HR / bpm">{a.avg_hr ?? "—"}</td>
                     <td data-label="Elev / m">{a.elevation ?? "—"}</td>
                     <td

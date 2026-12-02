@@ -11,6 +11,9 @@ export interface Activity {
   fitness_score: number | null;
   fitness_delta: number | null;
   atl_score: number | null;
+  gap_pace: string | null;
+  /** Moving seconds per bpm, starting at `min` (only with `?hr=1`). */
+  hr_hist?: { min: number; sec: number[] } | null;
   gear: string;
 }
 
