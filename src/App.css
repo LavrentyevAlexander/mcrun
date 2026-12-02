@@ -1317,6 +1317,51 @@ tbody tr:hover {
 .cal-strength { background: var(--stat-pink-bg);   color: var(--stat-pink-fg); }
 .cal-other    { background: var(--stat-purple-bg); color: var(--stat-purple-fg); }
 
+/* Plan vs. actual */
+.cal-row--past:not(.cal-row--rest) .cal-card--planned,
+.cal-row--past:not(.cal-row--rest) .cal-card--untracked { opacity: 0.6; }
+.cal-card--missed { opacity: 0.55; }
+.cal-card--missed .cal-card-name { text-decoration: line-through; }
+.cal-card--unplanned { outline: 1px dashed currentColor; outline-offset: -1px; background: transparent; }
+
+.cal-status {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 99px;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+.cal-status--done   { background: var(--ok);  color: #fff; }
+.cal-status--missed { background: var(--bad); color: #fff; }
+.cal-status--extra  { border: 1px solid currentColor; font-weight: 600; }
+
+.cal-card-actual {
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-left: 1.45rem;
+}
+
+.cal-adherence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  padding: 0.25rem 0 0.75rem;
+  border-bottom: 1px solid var(--clr-border);
+  font-size: var(--font-sm);
+  color: var(--clr-muted);
+}
+.cal-adherence-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.cal-adherence-item b { color: var(--clr-heading); }
+
 @media (max-width: 480px) {
   .home-quote-text {
     font-size: 0.88rem;

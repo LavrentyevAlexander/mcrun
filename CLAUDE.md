@@ -51,6 +51,8 @@ The frontend stores the Google credential JWT in `localStorage` and sends it as 
 | `api/competitions.py`    | Competition CRUD. Requires auth.                                 |
 | `api/sync_strava.py`     | Incremental Strava sync + CTL fitness recompute. Requires auth.  |
 | `api/sync_garmin.py`     | Garmin records + health metrics sync. Requires auth.             |
+| `api/_calendar.py`       | Planned-workout (Garmin calendar) parse + upsert/prune, used by `sync_garmin.py`. Not a deployed endpoint. |
+| `api/garmin_calendar.py` | GET `{planned, actual}` for a date range — Garmin plan + Strava runs, for plan vs. actual. |
 | `api/utmb.py`            | GET: UTMB Index history + synced races. POST: manual sync trigger (calls `_utmb.sync_utmb`). Requires auth. |
 | `tests/`                 | Python tests (pytest). Frontend tests live next to `src/utils.ts`. |
 
@@ -89,6 +91,12 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - Manually added gear has `strava_id = NULL` (allowed after migration 003).
 - The CTL fitness recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score` — not on every no-op cron tick.
 - All outbound `requests` calls pass `timeout=30`.
+
+## Garmin calendar (plan vs. actual)
+
+- `garmin_activities` holds **planned workouts**, not completed ones. Garmin drops a scheduled workout from its calendar feed once it's completed, so `_calendar.save_planned` never deletes rows dated today or earlier — they're the only record of the plan. Only future rows Garmin no longer lists (rescheduled/removed) are pruned, and only for months that were fetched successfully.
+- Plan status (`done` / `missed` / `planned`) is derived on the client (`planStatus` in `src/utils.ts`) by matching planned *runs* to Strava runs on the same date. Non-running workouts are `untracked` — Strava sync only stores runs.
+- Dates use `Europe/Podgorica` (`tzdata` in requirements), not UTC.
 
 ## UTMB sync notes
 

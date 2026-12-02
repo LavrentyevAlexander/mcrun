@@ -160,3 +160,50 @@ export function parseTimeStr(s: string): number | null {
 export function riegel(timeSec: number, fromM: number, toM: number, exponent = 1.06): number {
   return timeSec * Math.pow(toM / fromM, exponent);
 }
+
+// ── Calendar: plan vs. actual ───────────────────────────────────────────
+
+/** Workout category from Garmin's type key, or guessed from the workout name. */
+export function workoutType(name: string, type: string): string {
+  if (type) return type;
+  const n = name.toLowerCase();
+  if (n.includes("бег") || n.includes("run") || n.includes("темп") || /\d\s*[хx]\s*\d/.test(n) || n.includes("интервал") || n.includes("кросс")) return "running";
+  if (n.includes("upper") || n.includes("lower") || n.includes("push") || n.includes("pull") || n.includes("strength") || n.includes("силов")) return "strength";
+  if (n.includes("bike") || n.includes("велос") || n.includes("cycling")) return "cycling";
+  if (n.includes("swim") || n.includes("плав")) return "swimming";
+  return "other";
+}
+
+/** Only runs can be checked against Strava; everything else is "untracked". */
+export type PlanStatus = "done" | "missed" | "planned" | "untracked";
+
+export function planStatus(
+  p: { date: string; name: string; activity_type: string },
+  runDates: Set<string>,
+  todayStr: string,
+): PlanStatus {
+  if (workoutType(p.name, p.activity_type) !== "running") return "untracked";
+  if (runDates.has(p.date)) return "done";
+  return p.date < todayStr ? "missed" : "planned";
+}
+
+/** Planned runs completed in the week starting `monday`, counting only days that
+ *  are already decided (past days, plus today once it's done). */
+export function weekAdherence(
+  planned: { date: string; name: string; activity_type: string }[],
+  runDates: Set<string>,
+  monday: string,
+  todayStr: string,
+): { done: number; total: number } {
+  const end = new Date(monday + "T00:00:00");
+  end.setDate(end.getDate() + 6);
+  const endStr = localDateStr(end);
+  let done = 0, total = 0;
+  for (const p of planned) {
+    if (p.date < monday || p.date > endStr) continue;
+    const st = planStatus(p, runDates, todayStr);
+    if (st === "done") { done++; total++; }
+    else if (st === "missed") total++;
+  }
+  return { done, total };
+}

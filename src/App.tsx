@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { googleLogout } from "@react-oauth/google";
 import "./App.css";
-import type { GarminActivity, GarminMetrics, GarminRecord, Competition, Goal, GoalStatus, StatsResponse, Tab, UtmbStats } from "./types";
-import { localDateStr, friendlyError, defaultDate, isTokenExpired } from "./utils";
+import type { CalendarData, GarminMetrics, GarminRecord, Competition, Goal, GoalStatus, StatsResponse, Tab, UtmbStats } from "./types";
+import { localDateStr, friendlyError, defaultDate, isTokenExpired, weekStart } from "./utils";
 
 import HomeTab from "./components/tabs/HomeTab";
 import RecordsTab from "./components/tabs/RecordsTab";
@@ -82,7 +82,7 @@ export default function App() {
   const [goalsAddLoading, setGoalsAddLoading] = useState(false);
 
   // Calendar
-  const [calendarEvents, setCalendarEvents] = useState<GarminActivity[] | null>(null);
+  const [calendarData, setCalendarData] = useState<CalendarData | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarError, setCalendarError] = useState("");
 
@@ -248,15 +248,18 @@ export default function App() {
     setCalendarLoading(true);
     setCalendarError("");
     try {
-      const from = new Date();
+      // From last week's Monday (for the adherence summary) to two weeks ahead.
+      const from = new Date(weekStart(new Date()) + "T00:00:00");
+      from.setDate(from.getDate() - 7);
       const to = new Date();
       to.setDate(to.getDate() + 13);
-      const fmt = localDateStr;
-      const res = await fetch(`/api/garmin_calendar?from=${fmt(from)}&to=${fmt(to)}`);
-      if (res.ok) setCalendarEvents(await res.json());
+      const res = await fetch(`/api/garmin_calendar?from=${localDateStr(from)}&to=${localDateStr(to)}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      setCalendarData(json);
     } catch (e) {
       setCalendarError(e instanceof Error ? friendlyError(e.message) : "Unknown error");
-      setCalendarEvents(null);
+      setCalendarData(null);
     } finally {
       setCalendarLoading(false);
     }
@@ -583,7 +586,7 @@ export default function App() {
 
           {/* ── HOME ── */}
           {activeTab === "home" && (
-            <HomeTab theme={theme} allTimeData={allTimeData} calendarEvents={calendarEvents} />
+            <HomeTab theme={theme} allTimeData={allTimeData} calendarEvents={calendarData?.planned ?? null} />
           )}
 
           {/* ── HEALTH ── */}
@@ -662,7 +665,7 @@ export default function App() {
 
           {/* ── CALENDAR ── */}
           {activeTab === "calendar" && (
-            <CalendarTab calendarEvents={calendarEvents} calendarLoading={calendarLoading} calendarError={calendarError} />
+            <CalendarTab calendarData={calendarData} calendarLoading={calendarLoading} calendarError={calendarError} />
           )}
 
           {/* ── UTMB ── */}

@@ -103,6 +103,19 @@ export interface GarminActivity {
   anaerobic_te: number | null;
 }
 
+export interface CalendarRun {
+  strava_id: number;
+  date: string;
+  name: string;
+  km: number;
+  moving_sec: number;
+}
+
+export interface CalendarData {
+  planned: GarminActivity[];
+  actual: CalendarRun[];
+}
+
 export type Tab = "home" | "runs" | "yearly" | "gear" | "health" | "calendar" | "competitions" | "goals" | "records" | "utmb";
 
 export interface UtmbIndexSnapshot {

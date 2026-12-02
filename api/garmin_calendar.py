@@ -50,9 +50,21 @@ class handler(BaseHTTPRequestHandler):
                     )
                     rows = cur.fetchall()
 
-            result = []
+                    # Actual runs over the same range, so the client can show plan vs. fact.
+                    cur.execute(
+                        """
+                        SELECT strava_id, date::text, name, distance_km, moving_sec
+                        FROM activities
+                        WHERE date >= %s AND date <= %s
+                        ORDER BY date ASC, id ASC
+                        """,
+                        (start, end),
+                    )
+                    actual_rows = cur.fetchall()
+
+            planned = []
             for r in rows:
-                result.append({
+                planned.append({
                     "id": str(r["id"]),
                     "date": r["date"],
                     "name": r["name"] or "",
@@ -63,7 +75,17 @@ class handler(BaseHTTPRequestHandler):
                     "aerobic_te": float(r["aerobic_te"]) if r["aerobic_te"] is not None else None,
                     "anaerobic_te": float(r["anaerobic_te"]) if r["anaerobic_te"] is not None else None,
                 })
-            send_json(self, 200, result)
+            actual = [
+                {
+                    "strava_id": r["strava_id"],
+                    "date": r["date"],
+                    "name": r["name"] or "",
+                    "km": round(float(r["distance_km"]), 2),
+                    "moving_sec": r["moving_sec"] or 0,
+                }
+                for r in actual_rows
+            ]
+            send_json(self, 200, {"planned": planned, "actual": actual})
 
         except Exception as e:
             send_error(self, e)

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   formatDuration, friendlyError, localDateStr, defaultDate, isTokenExpired,
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
+  workoutType, planStatus, weekAdherence,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -169,5 +170,40 @@ describe("parseTimeStr / riegel", () => {
   it("predicts a half marathon from 10K", () => {
     const t = riegel(2784, 10000, 21097.5);
     expect(Math.round(t / 60)).toBe(102); // ~1:42
+  });
+});
+
+describe("workoutType", () => {
+  it("prefers Garmin's type key", () => {
+    expect(workoutType("Upper Pull", "running")).toBe("running");
+  });
+  it("guesses from the name", () => {
+    expect(workoutType("Длительный бег", "")).toBe("running");
+    expect(workoutType("2x24min", "")).toBe("running");
+    expect(workoutType("Upper Pull ver. 2", "")).toBe("strength");
+  });
+});
+
+describe("planStatus / weekAdherence", () => {
+  const today = "2026-12-02";
+  const runDates = new Set(["2026-11-30", "2026-12-02"]);
+  const planned = [
+    { date: "2026-11-30", name: "Интервалы", activity_type: "" }, // done
+    { date: "2026-12-01", name: "Лёгкий бег", activity_type: "" }, // missed
+    { date: "2026-12-01", name: "Upper Pull", activity_type: "" }, // untracked
+    { date: "2026-12-02", name: "2x24min", activity_type: "" },    // done today
+    { date: "2026-12-04", name: "Длительный бег", activity_type: "" }, // planned
+    { date: "2026-11-27", name: "Лёгкий бег", activity_type: "" }, // previous week
+  ];
+  it("classifies each workout", () => {
+    expect(planned.map((p) => planStatus(p, runDates, today)))
+      .toEqual(["done", "missed", "untracked", "done", "planned", "missed"]);
+  });
+  it("does not count today as missed before it's run", () => {
+    expect(planStatus({ date: today, name: "Бег", activity_type: "" }, new Set(), today)).toBe("planned");
+  });
+  it("counts only decided runs within the week", () => {
+    expect(weekAdherence(planned, runDates, "2026-11-30", today)).toEqual({ done: 2, total: 3 });
+    expect(weekAdherence(planned, runDates, "2026-11-23", today)).toEqual({ done: 0, total: 1 });
   });
 });
