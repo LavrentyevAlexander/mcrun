@@ -247,12 +247,42 @@ def test_only_successful_empty_answers_are_stored_empty():
     assert all(empty[f] is None for f in sleep_fields)  # stored, but with no sleep in it
 
 
-def test_backfill_is_off_by_default():
+def test_backfill_runs_by_default():
     conn = _Conn()
-    client = _Client()
+    res = sync_health(conn, _Client(), TODAY)
+    assert _health.BACKFILL_LIMIT == 10
+    assert res["backfilled"] == 10
+    assert conn.saved_dates()[3:] == [TODAY - timedelta(days=i) for i in range(3, 13)]
+
+
+def _real_garmin_errors():
+    # The exceptions garminconnect.Garmin.connectapi actually raises for these statuses.
+    from garminconnect import (
+        GarminConnectAuthenticationError, GarminConnectConnectionError, GarminConnectTooManyRequestsError,
+    )
+    return [
+        (GarminConnectTooManyRequestsError("Rate limit exceeded: 429 Client Error"), "rate_limited"),
+        (GarminConnectAuthenticationError("Authentication failed: 401 Client Error"), "auth_failed"),
+        (GarminConnectConnectionError("API client error (403): 403 Client Error: Forbidden"), "auth_failed"),
+    ]
+
+
+@pytest.mark.parametrize("err,reason", _real_garmin_errors())
+@pytest.mark.parametrize("endpoint", ["sleep", "hrv"])
+def test_backfill_with_default_limit_stops_on_real_garmin_errors(err, reason, endpoint):
+    """With backfill on, a 401/403/429 mid-history stops the run: nothing after it is
+    requested, and the failing night is not stored as an empty one."""
+    failing = TODAY - timedelta(days=5)
+    ds = failing.isoformat()
+    # For the hrv case the sleep answer lacks HRV, so the fallback endpoint is called and fails.
+    sleep = {ds: {"dailySleepDTO": {"sleepTimeSeconds": 25_000}}} if endpoint == "hrv" else {}
+    client = _Client(sleep=sleep, fail={(endpoint, ds): err})
+    conn = _Conn()
     res = sync_health(conn, client, TODAY)
-    assert res["backfilled"] == 0
-    assert conn.saved_dates() == [TODAY, TODAY - timedelta(days=1), TODAY - timedelta(days=2)]
+    assert res[reason] is True
+    assert res["backfilled"] == 2  # nights 3 and 4
+    assert failing not in conn.saved_dates()
+    assert not any(c[1] < ds for c in client.calls)  # no older night was asked for
 
 
 def test_rows_from_older_parser_version_are_refetched():

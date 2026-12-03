@@ -26,9 +26,9 @@ from datetime import date, datetime, timedelta, timezone
 
 RECENT_NIGHTS = 3
 HISTORY_DAYS = 365
-# History backfill is off until the parsed values have been checked against
-# Garmin Connect on live data; only the last RECENT_NIGHTS are refreshed.
-BACKFILL_LIMIT = 0
+# Nights of history fetched per run (parsing was checked against Garmin Connect
+# on live data before this was raised from 0).
+BACKFILL_LIMIT = 10
 
 # Bump when parse_* changes what it extracts: rows stored by an older version
 # count as missing for the backfill and are re-fetched and fully overwritten.
