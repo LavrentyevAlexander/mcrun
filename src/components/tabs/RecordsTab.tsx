@@ -1,4 +1,5 @@
-import type { GarminRecord } from "../../types";
+import type { GarminRecord, RecordProgression } from "../../types";
+import RecordProgressionChart from "../RecordProgressionChart";
 import Skeleton from "../Skeleton";
 import { formatDuration, parseTimeStr, riegel } from "../../utils";
 
@@ -19,11 +20,12 @@ function pickBasis(records: GarminRecord[]): { rec: GarminRecord; sec: number } 
 
 interface RecordsTabProps {
   records: GarminRecord[] | null;
+  progression: RecordProgression[] | null;
   recordsLoading: boolean;
   recordsError: string;
 }
 
-export default function RecordsTab({ records, recordsLoading, recordsError }: RecordsTabProps) {
+export default function RecordsTab({ records, progression, recordsLoading, recordsError }: RecordsTabProps) {
   const basis = records ? pickBasis(records) : null;
 
   return (
@@ -77,6 +79,7 @@ export default function RecordsTab({ records, recordsLoading, recordsError }: Re
           Green = predicted faster than the current record.
         </p>
       )}
+      {!recordsLoading && progression && <RecordProgressionChart progression={progression} />}
     </div>
   );
 }

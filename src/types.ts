@@ -34,6 +34,14 @@ export interface GarminRecord {
   activity_name: string;
 }
 
+/** Fastest segment per month for one distance (from Strava streams) + current record. */
+export interface RecordProgression {
+  distance_m: number;
+  label: string;
+  record_sec: number | null;
+  months: { month: string; sec: number; date: string; strava_id: number; name: string }[];
+}
+
 export interface GarminMetrics {
   vo2_max: number | null;
   vo2_max_label: string | null;

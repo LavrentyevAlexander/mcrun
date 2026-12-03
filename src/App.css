@@ -1774,3 +1774,15 @@ button.goal-check:hover:not(:disabled) {
 .health-rhr-line    { stroke: var(--chart-bar); }
 .health-swatch-rhr  { background: var(--chart-bar); }
 .health-heavy-line  { stroke: var(--chart-axis); }
+
+/* Records: best segment per month */
+.record-progression { margin-top: 1.5rem; }
+.record-progression h3 { margin: 0 0 0.5rem; font-size: 1rem; color: var(--clr-heading); }
+.record-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+.record-panel-title { font-size: var(--font-sm); font-weight: 600; color: var(--clr-heading); }
+.record-panel-title span { font-weight: 400; color: var(--clr-muted); margin-left: 0.35rem; }
+.record-pr-line { stroke: var(--chart-compare); }

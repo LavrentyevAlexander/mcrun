@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { googleLogout } from "@react-oauth/google";
 import "./App.css";
-import type { CalendarData, DailyHealth, GarminMetrics, GarminRecord, Competition, Goal, GoalStatus, StatsResponse, Tab, UtmbStats } from "./types";
+import type { CalendarData, DailyHealth, GarminMetrics, RecordProgression, GarminRecord, Competition, Goal, GoalStatus, StatsResponse, Tab, UtmbStats } from "./types";
 import { localDateStr, friendlyError, defaultDate, isTokenExpired, weekStart } from "./utils";
 
 import HomeTab from "./components/tabs/HomeTab";
@@ -57,6 +57,7 @@ export default function App() {
 
   // Records
   const [records, setRecords] = useState<GarminRecord[] | null>(null);
+  const [recordProgression, setRecordProgression] = useState<RecordProgression[] | null>(null);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [recordsError, setRecordsError] = useState("");
 
@@ -294,10 +295,11 @@ export default function App() {
     setRecordsLoading(true);
     setRecordsError("");
     try {
-      const res = await fetch("/api/records");
+      const res = await fetch("/api/records?progression=1");
       const json = await res.json();
       if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
-      setRecords(json);
+      setRecords(json.records);
+      setRecordProgression(json.progression);
     } catch (e: unknown) {
       setRecordsError(e instanceof Error ? friendlyError(e.message) : "Unknown error");
     } finally {
@@ -670,7 +672,7 @@ export default function App() {
 
           {/* ── RECORDS ── */}
           {activeTab === "records" && (
-            <RecordsTab records={records} recordsLoading={recordsLoading} recordsError={recordsError} />
+            <RecordsTab records={records} progression={recordProgression} recordsLoading={recordsLoading} recordsError={recordsError} />
           )}
 
           {/* ── COMPETITIONS ── */}
