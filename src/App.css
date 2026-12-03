@@ -571,6 +571,17 @@
   white-space: nowrap;
 }
 
+/* Workout names ("Легкий бег + беговые упражнения") wrap instead of being cut off. */
+.metric-value--wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
 /* ════════════════════════════════════════
    Home metrics strip (legacy — unused)
    ════════════════════════════════════════ */

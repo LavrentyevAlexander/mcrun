@@ -209,7 +209,9 @@ function TrainingSummary({ allTimeData, calendarEvents }: TrainingSummaryProps) 
       <div className="metric-card">
         <span className="metric-label">Сегодня</span>
         {planned.length > 0 ? planned.map((p) => (
-          <span key={p.id} className="metric-value metric-value--text">{p.name || p.activity_type}</span>
+          <span key={p.id} className="metric-value metric-value--text metric-value--wrap" title={p.name || p.activity_type}>
+            {p.name || p.activity_type}
+          </span>
         )) : (
           <span className="metric-value metric-value--text">{calendarEvents ? "Нет плана" : "—"}</span>
         )}
