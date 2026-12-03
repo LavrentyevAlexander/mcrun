@@ -11,7 +11,8 @@ Personal running dashboard for one user. React SPA (`src/App.tsx` holds all stat
 All API routes live in `api/`. Vercel maps each file to `/api/<filename>`. There is no framework — each file defines a `handler` class extending `BaseHTTPRequestHandler`.
 
 Shared utilities are in `api/_db.py`:
-- `get_conn()` — psycopg2 connection from `POSTGRES_URL_NON_POOLING` (falls back to `POSTGRES_URL`)
+- `get_conn()` — psycopg2 connection from `POSTGRES_URL_NON_POOLING` (falls back to `POSTGRES_URL`). Use it for syncs, writes and migrations.
+- `get_conn(readonly=True)` — Neon's pooled `POSTGRES_URL` (pgbouncer, transaction mode) with `READ ONLY` transactions. Used by the read-only endpoints: `stats`, `garmin_calendar`, `records`, `sync_status`, GET `garmin_metrics`. A write through it fails with `ReadOnlySqlTransaction`.
 - `verify_token(headers)` — validates Google ID token and checks `ALLOWED_EMAIL`; raises `PermissionError` on failure
 - `verify_read_token(headers)` — for read-only GETs: accepts the static `READONLY_TOKEN` env var as `Bearer <token>`, else falls back to `verify_token`. Used by `GET /api/garmin_metrics` and the `/api/stats` CSV export (stats JSON is public anyway). **Never use it on a write** — writes must call `verify_token`, so the read-only token can't modify anything.
 - `read_json_body(handler)` — parses the request body; raises `BadRequest` (→ HTTP 400) on malformed JSON
@@ -48,7 +49,8 @@ The frontend stores the Google credential JWT in `localStorage` and sends it as 
 | `api/_db.py`             | Shared DB/auth/request helpers.                                  |
 | `api/_utmb.py`           | UTMB Index + race history sync logic (public UTMB World Series API). Not a deployed endpoint — see note below. |
 | `api/stats.py`           | Main read endpoint — activities + gear summary (+ CSV export).   |
-| `api/_streams.py`        | Strava streams → HR histogram + GAP, batched backfill. Not a deployed endpoint. |
+| `api/records.py`         | GET Garmin personal records (list). `?progression=1` → `{records, progression}`: fastest 1 km / 5 km / 10 km / HM segment per month from `activities.best_*_sec` + the current record. |
+| `api/_streams.py`        | Strava streams → HR histogram, GAP and best efforts, batched backfill. Not a deployed endpoint. |
 | `api/gear.py`            | Gear CRUD (POST add, PATCH update). Requires auth.               |
 | `api/competitions.py`    | Competition CRUD. Requires auth.                                 |
 | `api/sync_strava.py`     | Incremental Strava sync + CTL fitness recompute. Requires auth.  |
@@ -69,8 +71,12 @@ gear          id, strava_id (nullable), name, total_km, limit_km, image_url, syn
 activities    id, strava_id, date, name, distance_km, elapsed_sec, moving_sec,
               avg_hr, elevation_m, relative_effort, fitness_score, fitness_delta,
               atl_score, hr_hist_min, hr_hist_sec, gap_sec_per_km,
-              streams_fetched_at, gear_id → gear.id
+              best_1k_sec, best_5k_sec, best_10k_sec, best_hm_sec,
+              streams_version, streams_fetched_at, gear_id → gear.id
 personal_records  label, distance_m, time_sec, date, garmin_activity_id, activity_name
+                  (Garmin's current bests only; per-month history comes from activities.best_*_sec)
+garmin_activities garmin_id (PK), date, name, activity_type, distance_km, duration_sec, … —
+                  planned workouts from the Garmin calendar (past ones kept, see below)
 competitions  id, competition, date, distance, time, rank, link, created_at
 sync_log      source, status, records_synced, error_detail, started_at, finished_at
 garmin_metrics  id = 1 (single row, overwritten each sync: today's snapshot), hr_zones JSONB, lt_hr, …
@@ -104,9 +110,18 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - Manually added gear has `strava_id = NULL` (allowed after migration 003).
 - The training-load recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score`/`atl_score` — not on every no-op cron tick. It stores end-of-day CTL (`fitness_score`, τ=42) and ATL (`atl_score`, τ=7) per activity via the pure `_load_series`; form (TSB = CTL − ATL) and rest-day decay are derived on the client (`trainingLoadSeries`, taus must match).
 - All outbound `requests` calls pass `timeout=30`.
-- Stream analysis (`api/_streams.py`, called at the end of `sync_strava()`): one Strava streams request per run, so each sync processes ≤15 runs within an ~8 s budget (newest first, then backfill) and stops on HTTP 429. Results: `hr_hist_min` + `hr_hist_sec` (moving seconds per bpm — zones in `HR_ZONES`, `src/constants.tsx`, are applied on the client) and `gap_sec_per_km` (Minetti energy-cost model over `grade_smooth`; Strava's public API has no GAP stream). `streams_fetched_at` marks processed rows, including runs with no streams.
+- Order inside `sync_strava()`: activities + gear upsert → training-load recompute (only when needed) → stream analysis.
+- Stream analysis (`api/_streams.py`, called at the end of `sync_strava()`): one Strava streams request per run, so each sync processes ≤15 runs within an ~8 s budget (newest first) and stops on HTTP 429. Results:
+  - `hr_hist_min` + `hr_hist_sec` — moving seconds per bpm; zones in `HR_ZONES` (`src/constants.tsx`) are applied on the client;
+  - `gap_sec_per_km` — Minetti energy-cost model over `grade_smooth` (Strava's public API has no GAP stream);
+  - `best_1k_sec` / `best_5k_sec` / `best_10k_sec` / `best_hm_sec` — fastest sliding window over `distance` + `time` (`best_efforts`), start interpolated inside the sample interval. Short stops (≤30 s between samples) count; longer gaps (paused recording) are cut out; segments faster than 8 m/s are GPS jumps and add no distance. NULL when the run is shorter than the distance.
+- `streams_fetched_at` marks processed rows (including runs with no streams); `streams_version` says what they contain (`STREAMS_VERSION`: 1 = histogram + GAP, 2 = + best efforts). Rows below the current version are re-processed in the same batch/budget — bump it whenever the analysis gains an output. No extra Strava requests: it's the same one streams call per run.
 - HR zone bounds (`api/_zones.py`): Garmin's own zones (`/biometric-service/heartRateZones`, stored in `garmin_metrics.hr_zones` by `sync_garmin`, running entry preferred) → else derived from `lt_hr` (Friel %LTHR: 85/90/95/100) → else `DEFAULT_BOUNDS`. Returned as `hr_zones` by `/api/stats?hr=1`; `HR_ZONES` in `src/constants.tsx` only supplies labels/colours and the fallback.
 - `/api/stats` includes `hr_hist` only with `?hr=1` (Runs tab) to keep the all-time payload small; its ETag covers `streams_fetched_at` too.
+
+## Workout types (Health + Gear)
+
+`src/utils.ts` holds one set of rules: `runFlags` (race = competition date or race-like name; long = ≥18 km or ≥100 min; intervals = interval/tempo-like name; trail = >25 m climb per km or a shoe with "trail" in its name). `heavyDays` (Health hard-day markers: race > long > intervals) and `classifyRun` (Gear: race > trail > long > intervals > easy) both build on it — change thresholds or names there, not in the tabs. Gear tab: `gearKmByType` = km per type per shoe over the last 90 days. Competition dates are only available signed in; signed out, races are recognised by name alone.
 
 ## Garmin calendar (plan vs. actual)
 
@@ -139,7 +154,7 @@ Order inside `sync_garmin()`: personal records → today's snapshot (`garmin_met
 ## Tests & CI
 
 - Frontend: `npm test` (vitest) — pure helpers in `src/utils.ts`. `npm run build` also type-checks (`tsc -b`).
-- Backend: `python -m pytest` — CTL math and `api/_db.py` helpers. Config in `pytest.ini`; `conftest.py` puts `api/` on the path. Install with `pip install -r requirements-dev.txt`.
+- Backend: `python -m pytest` — CTL math, stream analysis (HR histogram, GAP, best efforts), Garmin sleep parsing/backfill, gear upsert and `api/_db.py` helpers. Config in `pytest.ini`; `conftest.py` puts `api/` on the path. Install with `pip install -r requirements-dev.txt`.
 - `.github/workflows/ci.yml` runs both on push/PR. `sync.yml` is unrelated (hourly cron trigger).
 - Python test files must NOT live in `api/` — Vercel turns every `api/*.py` into a deployed function.
 
