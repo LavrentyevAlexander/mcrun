@@ -248,7 +248,16 @@
   }
 }
 
-/* 1024–1279px: ten sections don't fit with labels — icons, label on hover. */
+/* Ten sections with labels need ~1150px of tabs: compact them below 1440px… */
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .nav-tab {
+    padding: 0 0.5rem;
+    gap: 0.3rem;
+    font-size: 0.82rem;
+  }
+}
+
+/* …and below 1280px show icons only (the label is the button's title). */
 @media (min-width: 1024px) and (max-width: 1279px) {
   .nav-tab {
     font-size: 0;

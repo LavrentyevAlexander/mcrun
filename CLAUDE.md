@@ -6,6 +6,18 @@ Project context and conventions for Claude Code.
 
 Personal running dashboard for one user. React SPA (`src/App.tsx` holds all state and data fetching; one presentational component per tab under `src/components/tabs/`) + Python serverless functions (`api/*.py`) deployed on Vercel. PostgreSQL as the only data store.
 
+## Access control (everything is behind sign-in)
+
+`middleware.ts` (Vercel Routing Middleware, logic in `server/auth.ts`, tests in `server/auth.test.ts`) is the **single gate** for pages and `/api/*`; don't add per-route checks for reads.
+
+- Signed out: only `/` (the app renders a data-free home — picture, quote, weather, «Войти»), `/login`, `/api/auth/*`, `/api/cron_sync` (checks `CRON_SECRET` itself) and static files are reachable. Other pages → 302 `/login?next=…`; other `/api/*` → 401 `{"error":"Unauthorized"}`. The weather comes straight from open-meteo in the browser.
+- Signed in = HttpOnly cookie `mcrun_session` = `<b64url(json)>.<b64url(HMAC-SHA256(SESSION_SECRET, b64url(json)))>`, 30 days, `SameSite=Lax`. Stateless: rotate `SESSION_SECRET` to sign everyone out.
+- `/api/auth/login` (POST `{credential}`), `/api/auth/logout`, `/api/auth/me` are answered by the middleware itself — no extra serverless function (12-function cap). Login verifies the Google ID token (RS256 against Google's JWKS, `aud` = `GOOGLE_CLIENT_ID`, issuer, expiry, verified `ALLOWED_EMAIL`).
+- Service token: `Authorization: Bearer <READONLY_TOKEN>` opens every page and `/api/*` for GET/HEAD only; anything else → 403. For automated reports.
+- The matcher skips paths with a file extension (static), so `/api/:path*` is listed separately — `/api/stats.py` must not slip past.
+- Python keeps a second line of defence for writes: `verify_token` accepts the same cookie (or a Google ID token); `verify_read_token` adds `READONLY_TOKEN`.
+- Env: `SESSION_SECRET`, `READONLY_TOKEN`, `GOOGLE_CLIENT_ID`, `ALLOWED_EMAIL` (Production + Preview).
+
 ## Architecture
 
 All API routes live in `api/`. Vercel maps each file to `/api/<filename>`. There is no framework — each file defines a `handler` class extending `BaseHTTPRequestHandler`.
@@ -13,8 +25,8 @@ All API routes live in `api/`. Vercel maps each file to `/api/<filename>`. There
 Shared utilities are in `api/_db.py`:
 - `get_conn()` — psycopg2 connection from `POSTGRES_URL_NON_POOLING` (falls back to `POSTGRES_URL`). Use it for syncs, writes and migrations.
 - `get_conn(readonly=True)` — Neon's pooled `POSTGRES_URL` (pgbouncer, transaction mode) with `READ ONLY` transactions. Used by the read-only endpoints: `stats`, `garmin_calendar`, `records`, `sync_status`, GET `garmin_metrics`. A write through it fails with `ReadOnlySqlTransaction`.
-- `verify_token(headers)` — validates Google ID token and checks `ALLOWED_EMAIL`; raises `PermissionError` on failure
-- `verify_read_token(headers)` — for read-only GETs: accepts the static `READONLY_TOKEN` env var as `Bearer <token>`, else falls back to `verify_token`. Used by `GET /api/garmin_metrics` and the `/api/stats` CSV export (stats JSON is public anyway). **Never use it on a write** — writes must call `verify_token`, so the read-only token can't modify anything.
+- `verify_token(headers)` — the signed session cookie (`session_from_headers`), else a Google ID token as Bearer checked against `ALLOWED_EMAIL`; raises `PermissionError` on failure
+- `verify_read_token(headers)` — for read-only GETs: accepts the static `READONLY_TOKEN` env var as `Bearer <token>`, else falls back to `verify_token`. Used by the GETs that check auth themselves: `garmin_metrics`, `competitions`, `utmb`, `/api/stats` CSV (the middleware already gates them). **Never use it on a write** — writes must call `verify_token`, so the read-only token can't modify anything.
 - `read_json_body(handler)` — parses the request body; raises `BadRequest` (→ HTTP 400) on malformed JSON
 - `send_json(handler, status, data)` — writes JSON response
 - `send_error(handler, exc)` — logs the real exception server-side, returns a non-leaking message (use in the catch-all `except Exception`)
@@ -34,12 +46,14 @@ def do_POST(self):
         send_error(self, e)
 ```
 
-The frontend stores the Google credential JWT in `localStorage` and sends it as `Authorization: Bearer <token>`.
+The frontend sends no `Authorization` header: same-origin `fetch` carries the session cookie. `App.tsx` learns who is signed in from `GET /api/auth/me`.
 
 ## Key files
 
 | File                     | Role                                                              |
 |--------------------------|------------------------------------------------------------------|
+| `middleware.ts`          | Access gate + `/api/auth/*` (see Access control). Logic in `server/auth.ts`. |
+| `src/routes.ts`          | Path routes (`/runs`, `/gear`, …), legacy `#tab` → path, safe `?next=`. |
 | `src/App.tsx`            | All frontend state, data fetching, routing. No JSX beyond tab wiring. |
 | `src/components/tabs/`    | One presentational component per tab (props in, no fetching).    |
 | `src/components/`         | Shared UI: `Navbar`, `Drawer`, `Skeleton`, chart components.     |
@@ -96,12 +110,12 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 ## Frontend conventions
 
 - `src/App.tsx` owns **all** state, effects and `fetch` calls. Tab components in `src/components/tabs/` are presentational — they receive data and callbacks as props and never fetch. Keep new data-fetching logic in `App.tsx`; add a component only when a tab needs its own markup.
-- Tabs: `home`, `runs`, `yearly`, `gear`, `health`, `calendar`, `competitions`, `goals`, `records`, `utmb`. Adding a tab requires updating `TAB_META`, the `Tab` type, `VALID_TABS`, and optionally `NAV_TABS`.
+- Tabs: `home`, `runs`, `yearly`, `gear`, `health`, `calendar`, `competitions`, `goals`, `records`, `utmb`, each at its own path (`/` for home). Adding a tab requires updating `TAB_META`, the `Tab` type, `TABS` in `src/routes.ts`, `ALL_TABS` (desktop bar), the `rewrites` source in `vercel.json`, and optionally `NAV_TABS` (mobile drawer).
+- Navigation (signed in only — signed out there is no menu at all): desktop top bar lists every section (`ALL_TABS`; icons only below 1280px, compact below 1440px); the desktop burger holds only the theme switch and sync, with avatar + sign-out beside it. Mobile: hamburger → `Drawer` (sections, theme, sync, Health/Competitions/Goals/UTMB, sign out).
 - All-time data (gear + yearly chart) is fetched once on mount via `fetchAllTime()` and stored in `allTimeData`. Runs tab has its own date-filtered fetch.
 - Error messages go through `friendlyError()` before being shown to the user. Each tab has its own `*Error` state — never reuse another tab's error setter.
-- Auth-only tabs (`competitions`, `goals`, `health`, `utmb`) live behind the profile menu, not `NAV_TABS`, and the tab body shows a sign-in prompt when `googleCredential` is unset. `goals`' GET is public (only writes need auth); `competitions`, `health` and `utmb` require auth on the GET itself too. The one public slice of `competitions` is `race_days` in `/api/stats`: **past** races, date + name only (names already appear as activity names). Results, places, location and future races stay behind auth — don't widen it, so `App.tsx` only fetches them once a credential exists (on mount and in `handleGoogleSuccess`).
-- The stored Google credential is purged on mount when `isTokenExpired()` — reactive 401s via `handle401()` are the fallback.
-- `handleGoogleSuccess` must clear `addError` and `syncError` so stale messages disappear on re-login.
+- Nothing with data is fetched or rendered until `/api/auth/me` says signed in; signed out, `HomeTab` gets `signedIn={false}` and renders no summary. A 401 from any call → `/login?next=<current path>`; after sign-in the page reloads at `next`.
+- `/api/stats` `race_days` (past competitions, date + name) feeds run classification next to the `competitions` list; with the whole API behind sign-in it's no longer a public slice, but keep it to date + name.
 
 ## Strava sync notes
 
@@ -123,7 +137,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 
 ## Workout types (Health + Gear)
 
-`src/utils.ts` holds one set of rules: `runFlags` (race = competition date or race-like name; long = ≥18 km or ≥100 min; intervals = interval/tempo-like name; trail = >25 m climb per km or a shoe with "trail" in its name). `heavyDays` (Health hard-day markers: race > long > intervals) and `classifyRun` (Gear: race > trail > long > intervals > easy) both build on it — change thresholds or names there, not in the tabs. Gear tab: `gearKmByType` = km per type per shoe over the last 90 days. Race dates come from `raceDates`: past competitions (date + name only) in the public `/api/stats` `race_days`, plus the signed-in `competitions` list (which adds future races).
+`src/utils.ts` holds one set of rules: `runFlags` (race = competition date or race-like name; long = ≥18 km or ≥100 min; intervals = interval/tempo-like name; trail = >25 m climb per km or a shoe with "trail" in its name). `heavyDays` (Health hard-day markers: race > long > intervals) and `classifyRun` (Gear: race > trail > long > intervals > easy) both build on it — change thresholds or names there, not in the tabs. Gear tab: `gearKmByType` = km per type per shoe over the last 90 days. Race dates come from `raceDates`: `/api/stats` `race_days` (past competitions) plus the `competitions` list (which adds future races).
 
 ## Garmin calendar (plan vs. actual)
 
@@ -155,7 +169,7 @@ Order inside `sync_garmin()`: personal records → today's snapshot (`garmin_met
 
 ## Tests & CI
 
-- Frontend: `npm test` (vitest) — pure helpers in `src/utils.ts`. `npm run build` also type-checks (`tsc -b`).
+- Frontend: `npm test` (vitest) — pure helpers in `src/utils.ts` and the access gate in `server/auth.ts`. `npm run build` also type-checks (`tsc -b`).
 - Backend: `python -m pytest` — CTL math, stream analysis (HR histogram, GAP, best efforts), Garmin sleep parsing/backfill, gear upsert and `api/_db.py` helpers. Config in `pytest.ini`; `conftest.py` puts `api/` on the path. Install with `pip install -r requirements-dev.txt`.
 - `.github/workflows/ci.yml` runs both on push/PR. `sync.yml` is unrelated (hourly cron trigger).
 - Python test files must NOT live in `api/` — Vercel turns every `api/*.py` into a deployed function.
