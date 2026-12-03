@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { StatsResponse } from "../../types";
+import type { Competition, StatsResponse } from "../../types";
 import Skeleton from "../Skeleton";
-import { gearForecast } from "../../utils";
+import { gearForecast, gearKmByType, RUN_TYPES, type RunType } from "../../utils";
 import { NAV_LOGO } from "../../constants";
 
 function fmtForecastDate(iso: string): string {
@@ -16,6 +16,53 @@ interface GearTabProps {
   gearError: string;
   onSaveGearEdit: (id: number, name: string, limit_km: string, image_url: string) => Promise<void>;
   onAddGear: (name: string, limit_km: string, image_url: string) => Promise<void>;
+  /** Race dates mark runs as "race"; null when signed out (names still count). */
+  competitions: Competition[] | null;
+}
+
+const TYPE_DAYS = 90;
+const TYPE_LABEL: Record<RunType, string> = {
+  easy: "Easy", long: "Long", intervals: "Intervals", trail: "Trail", race: "Race",
+};
+
+/** Each shoe used in the last TYPE_DAYS days: km per workout type as a stacked bar + text. */
+function GearByType({ allTimeData, competitions }: { allTimeData: StatsResponse; competitions: Competition[] | null }) {
+  const byShoe = gearKmByType(allTimeData.activities, (competitions ?? []).map((c) => c.date), new Date(), TYPE_DAYS);
+  const rows = [...byShoe.entries()]
+    .map(([name, km]) => ({ name, km, total: RUN_TYPES.reduce((s, t) => s + km[t], 0) }))
+    .filter((r) => r.total > 0)
+    .sort((a, b) => b.total - a.total);
+  if (!rows.length) return null;
+  const max = rows[0].total;
+  return (
+    <section className="gear-types">
+      <h3>Last {TYPE_DAYS} days by workout type</h3>
+      <div className="chart-legend gear-types-legend">
+        {RUN_TYPES.map((t) => <span key={t}><i className={`sleep-swatch run-type--${t}`} />{TYPE_LABEL[t]}</span>)}
+      </div>
+      {rows.map(({ name, km, total }) => (
+        <div key={name} className="gear-type-row">
+          <div className="gear-type-head">
+            <span className="gear-type-name">{name}</span>
+            <span className="gear-type-total">{Math.round(total)} km</span>
+          </div>
+          <div className="gear-type-bar" style={{ width: `${Math.max(8, (total / max) * 100)}%` }}>
+            {RUN_TYPES.filter((t) => km[t] > 0).map((t) => (
+              <div key={t} className={`run-type--${t}`} style={{ flexGrow: km[t] }}
+                title={`${TYPE_LABEL[t]}: ${km[t].toFixed(1)} km (${Math.round((km[t] / total) * 100)}%)`} />
+            ))}
+          </div>
+          <div className="gear-type-text">
+            {RUN_TYPES.filter((t) => km[t] > 0).map((t) => `${TYPE_LABEL[t]} ${Math.round(km[t])}`).join(" · ")}
+          </div>
+        </div>
+      ))}
+      <p className="hr-zones-note">
+        Race = competition date or race-like name · Trail = over 25 m climb per km or a “trail” shoe ·
+        Long = 18 km+ or 100 min+ · Intervals = interval/tempo-like name · otherwise Easy.
+      </p>
+    </section>
+  );
 }
 
 export default function GearTab({
@@ -26,6 +73,7 @@ export default function GearTab({
   gearError,
   onSaveGearEdit,
   onAddGear,
+  competitions,
 }: GearTabProps) {
   const [gearEditingId, setGearEditingId] = useState<number | null>(null);
   const [gearEditForm, setGearEditForm] = useState({ name: "", limit_km: "", image_url: "" });
@@ -138,6 +186,7 @@ export default function GearTab({
             </tbody>
           </table>
 
+          <GearByType allTimeData={allTimeData} competitions={competitions} />
           {googleCredential && (
             <details style={{ marginTop: "1.5rem" }}>
               <summary style={{ cursor: "pointer", marginBottom: "0.75rem" }}>Add shoe</summary>

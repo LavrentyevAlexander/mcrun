@@ -1786,3 +1786,28 @@ button.goal-check:hover:not(:disabled) {
 .record-panel-title { font-size: var(--font-sm); font-weight: 600; color: var(--clr-heading); }
 .record-panel-title span { font-weight: 400; color: var(--clr-muted); margin-left: 0.35rem; }
 .record-pr-line { stroke: var(--chart-compare); }
+
+/* Gear: km per workout type — validated categorical order (dataviz reference palette, slots 1–5) */
+.run-type--easy      { background: var(--run-easy); }
+.run-type--long      { background: var(--run-long); }
+.run-type--intervals { background: var(--run-intervals); }
+.run-type--trail     { background: var(--run-trail); }
+.run-type--race      { background: var(--run-race); }
+.gear-types { margin-top: 1.75rem; }
+.gear-types h3 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--clr-heading); }
+.gear-types-legend { justify-content: flex-start; margin: 0 0 0.75rem; }
+.gear-type-row { margin-bottom: 0.8rem; }
+.gear-type-head { display: flex; justify-content: space-between; gap: 0.5rem; font-size: var(--font-sm); }
+.gear-type-name { font-weight: 600; color: var(--clr-heading); }
+.gear-type-total { color: var(--clr-muted); white-space: nowrap; }
+.gear-type-bar {
+  display: flex;
+  gap: 2px;              /* surface gap between segments */
+  height: 12px;
+  margin: 0.25rem 0 0.2rem;
+}
+.gear-type-bar > div { min-width: 2px; }
+.gear-type-bar > div:first-child { border-radius: 4px 0 0 4px; }
+.gear-type-bar > div:last-child  { border-radius: 0 4px 4px 0; }
+.gear-type-bar > div:only-child  { border-radius: 4px; }
+.gear-type-text { font-size: 0.78rem; color: var(--clr-muted); }

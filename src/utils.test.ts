@@ -4,7 +4,7 @@ import {
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
   zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
-  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown, monthlyVsLastYear,
+  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown, monthlyVsLastYear, classifyRun, gearKmByType,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -372,5 +372,56 @@ describe("monthlyVsLastYear", () => {
     const res2 = monthlyVsLastYear(rows, 2026, new Date(2026, 9, 15));
     expect(res2[10]).toMatchObject({ future: true, km: 0, pct: null });
     expect(res2[9]).toMatchObject({ partial: true, km: 198, prevKm: 100 }); // Oct 1–15 2025
+  });
+});
+
+describe("classifyRun", () => {
+  const none = new Set<string>();
+  const run = (o: Partial<{ date: string; name: string; km: number; elapsed_sec: number; elevation: number | null; gear: string }>) =>
+    ({ date: "2026-11-10", name: "Morning run", km: 8, elapsed_sec: 2700, elevation: 40, gear: "HOKA Clifton 10", ...o });
+
+  it("tells the five types apart", () => {
+    expect(classifyRun(run({}), none)).toBe("easy");
+    expect(classifyRun(run({ name: "4х9min" }), none)).toBe("intervals");
+    expect(classifyRun(run({ km: 20, elapsed_sec: 6600 }), none)).toBe("long");
+    expect(classifyRun(run({ elevation: 260 }), none)).toBe("trail");          // 32 m/km
+    expect(classifyRun(run({ gear: "ASICS Fuji Lite 4 trail" }), none)).toBe("trail");
+    expect(classifyRun(run({ name: "Podgorica Millennium Run (10 km)" }), new Set(["2026-11-10"]))).toBe("race");
+  });
+
+  it("uses the 25 m/km threshold strictly", () => {
+    expect(classifyRun(run({ km: 10, elevation: 250 }), none)).toBe("easy");
+    expect(classifyRun(run({ km: 10, elevation: 251 }), none)).toBe("trail");
+  });
+
+  it("ranks race > trail > long > intervals", () => {
+    const comps = new Set(["2026-11-10"]);
+    expect(classifyRun(run({ km: 30, elapsed_sec: 15000, elevation: 1500 }), comps)).toBe("race");
+    expect(classifyRun(run({ km: 25, elapsed_sec: 10000, elevation: 900 }), none)).toBe("trail");
+    expect(classifyRun(run({ name: "1h40min (30min tempo)", km: 17.5, elapsed_sec: 6000 }), none)).toBe("long");
+  });
+
+  it("is consistent with heavyDays (Health) — same thresholds and names", () => {
+    const acts = [run({ name: "Интервалы 6х800" }), run({ date: "2026-11-11", km: 22, elapsed_sec: 8000 })];
+    expect(Object.fromEntries(heavyDays(acts))).toEqual({ "2026-11-10": "intervals", "2026-11-11": "long" });
+  });
+});
+
+describe("gearKmByType", () => {
+  it("sums km per shoe and type over the last N days", () => {
+    const acts = [
+      { date: "2026-12-01", name: "Easy", km: 8, elapsed_sec: 2700, elevation: 30, gear: "Clifton" },
+      { date: "2026-11-20", name: "1h40min", km: 17.5, elapsed_sec: 6000, elevation: 60, gear: "Clifton" },
+      { date: "2026-11-25", name: "3x12min", km: 11.5, elapsed_sec: 3600, elevation: 40, gear: "Boston" },
+      { date: "2026-10-11", name: "Prokletje", km: 30, elapsed_sec: 15000, elevation: 1500, gear: "Fuji trail" },
+      { date: "2026-08-01", name: "Old", km: 10, elapsed_sec: 3000, elevation: 0, gear: "Clifton" },   // > 90 days ago
+      { date: "2026-12-02", name: "No shoe", km: 5, elapsed_sec: 1500, elevation: 0, gear: "" },
+    ];
+    const m = gearKmByType(acts, ["2026-10-11"], new Date(2026, 11, 3), 90);
+    expect(Object.fromEntries(m)).toEqual({
+      Clifton: { easy: 8, long: 17.5, intervals: 0, trail: 0, race: 0 },
+      Boston: { easy: 0, long: 0, intervals: 11.5, trail: 0, race: 0 },
+      "Fuji trail": { easy: 0, long: 0, intervals: 0, trail: 0, race: 30 },
+    });
   });
 });

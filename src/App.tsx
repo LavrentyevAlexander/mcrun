@@ -641,6 +641,7 @@ export default function App() {
           {activeTab === "gear" && (
             <GearTab
               allTimeData={allTimeData}
+              competitions={competitions}
               allTimeLoading={allTimeLoading}
               allTimeError={allTimeError}
               googleCredential={googleCredential}

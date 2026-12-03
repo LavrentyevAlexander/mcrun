@@ -398,29 +398,90 @@ export function clockMinutesFrom18(ts: string | null): number | null {
 }
 
 export type HeavyKind = "race" | "long" | "intervals";
+/** Workout type of a single run (Gear tab). Hard-day kinds plus trail and easy. */
+export type RunType = "race" | "trail" | "long" | "intervals" | "easy";
 
 export const LONG_RUN_KM = 18;
 export const LONG_RUN_SEC = 100 * 60;
+/** Climb per km above which a run counts as trail. */
+export const TRAIL_GAIN_M_PER_KM = 25;
 const INTERVAL_RE = /interval|интервал|\d+\s*[x×х]\s*\d|fartlek|фартлек|tempo|темпов|repeats|повтор|threshold|порог/i;
 const RACE_RE = /\brace\b|забег|старт|marathon|марафон|ultra|trail race|parkrun|competition/i;
+const TRAIL_SHOE_RE = /trail/i;
+
+interface RunLike {
+  date: string;
+  name: string;
+  km: number;
+  elapsed_sec: number;
+  elevation?: number | null;
+  gear?: string;
+}
+
+/**
+ * Shared signals behind both hard-day markers (Health) and workout types (Gear):
+ * race = on a competition date or race-like name; long = ≥ LONG_RUN_KM or
+ * ≥ LONG_RUN_SEC; intervals = interval-like name; trail = > TRAIL_GAIN_M_PER_KM
+ * climb per km or run in shoes with "trail" in their name.
+ */
+export function runFlags(a: RunLike, competitionDates: ReadonlySet<string>) {
+  return {
+    race: competitionDates.has(a.date.slice(0, 10)) || RACE_RE.test(a.name),
+    long: a.km >= LONG_RUN_KM || a.elapsed_sec >= LONG_RUN_SEC,
+    intervals: INTERVAL_RE.test(a.name),
+    trail: (a.km > 0 && (a.elevation ?? 0) / a.km > TRAIL_GAIN_M_PER_KM) || TRAIL_SHOE_RE.test(a.gear ?? ""),
+  };
+}
+
+/** One type per run, strongest first: race > trail > long > intervals > easy. */
+export function classifyRun(a: RunLike, competitionDates: ReadonlySet<string>): RunType {
+  const f = runFlags(a, competitionDates);
+  if (f.race) return "race";
+  if (f.trail) return "trail";
+  if (f.long) return "long";
+  if (f.intervals) return "intervals";
+  return "easy";
+}
 
 /** Hard training days: races (competition dates or race-like names), long runs and interval sessions. */
-export function heavyDays(
-  activities: { date: string; name: string; km: number; elapsed_sec: number }[],
-  competitionDates: string[] = [],
-): Map<string, HeavyKind> {
+export function heavyDays(activities: RunLike[], competitionDates: string[] = []): Map<string, HeavyKind> {
+  const comps = new Set(competitionDates.map((d) => d.slice(0, 10)));
   const out = new Map<string, HeavyKind>();
   const rank: Record<HeavyKind, number> = { race: 3, long: 2, intervals: 1 };
   const put = (d: string, k: HeavyKind) => {
     const cur = out.get(d);
     if (!cur || rank[k] > rank[cur]) out.set(d, k);
   };
-  for (const d of competitionDates) put(d.slice(0, 10), "race");
+  for (const d of comps) put(d, "race");
+  for (const a of activities) {
+    const f = runFlags(a, comps);
+    const d = a.date.slice(0, 10);
+    if (f.race) put(d, "race");
+    else if (f.long) put(d, "long");
+    else if (f.intervals) put(d, "intervals");
+  }
+  return out;
+}
+
+export const RUN_TYPES: RunType[] = ["easy", "long", "intervals", "trail", "race"];
+
+/** km per workout type for each shoe over the last `days` days (today included). */
+export function gearKmByType(
+  activities: (RunLike & { gear: string })[],
+  competitionDates: string[],
+  today: Date,
+  days = 90,
+): Map<string, Record<RunType, number>> {
+  const comps = new Set(competitionDates.map((d) => d.slice(0, 10)));
+  const from = localDateStr(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1)));
+  const to = localDateStr(today);
+  const out = new Map<string, Record<RunType, number>>();
   for (const a of activities) {
     const d = a.date.slice(0, 10);
-    if (RACE_RE.test(a.name)) put(d, "race");
-    else if (a.km >= LONG_RUN_KM || a.elapsed_sec >= LONG_RUN_SEC) put(d, "long");
-    else if (INTERVAL_RE.test(a.name)) put(d, "intervals");
+    if (!a.gear || d < from || d > to) continue;
+    const row = out.get(a.gear) ?? { easy: 0, long: 0, intervals: 0, trail: 0, race: 0 };
+    row[classifyRun(a, comps)] += a.km;
+    out.set(a.gear, row);
   }
   return out;
 }

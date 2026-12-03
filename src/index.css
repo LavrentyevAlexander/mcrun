@@ -71,6 +71,11 @@
   --sleep-rem:   #d55181;
   --sleep-light: #2a78d6;
   --sleep-awake: #b87a00;
+  --run-easy: #2a78d6;
+  --run-long: #eb6834;
+  --run-intervals: #1baf7a;
+  --run-trail: #eda100;
+  --run-race: #e87ba4;
 
   /* Skeleton shimmer */
   --skeleton-1: #f0f0f0;
@@ -151,6 +156,11 @@
   --sleep-rem:   #d55181;
   --sleep-light: #3987e5;
   --sleep-awake: #c98500;
+  --run-easy: #3987e5;
+  --run-long: #d95926;
+  --run-intervals: #199e70;
+  --run-trail: #c98500;
+  --run-race: #d55181;
 
   --skeleton-1: #23262c;
   --skeleton-2: #2e323a;
