@@ -99,6 +99,8 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 
 - Incremental: only fetches activities newer than `MAX(date) - 3 days`.
 - Gear is upserted from the athlete's shoe list; `strava_id` is the Strava gear ID (string like `"g12345"`).
+- The shoe list (incl. new 0 km shoes) only comes with the `profile:read_all` scope on `REFRESH_TOKEN`; without it `GET /athlete` is a summary profile, a warning is logged, and a shoe reaches `gear` only once a synced run uses it (`fetch_gear`).
+- `upsert_gear`: a shoe Strava reports for the first time adopts a manual row (`strava_id IS NULL`) with the same name (case/spacing ignored), keeping its photo and `limit_km` instead of creating a duplicate.
 - Manually added gear has `strava_id = NULL` (allowed after migration 003).
 - The training-load recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score`/`atl_score` — not on every no-op cron tick. It stores end-of-day CTL (`fitness_score`, τ=42) and ATL (`atl_score`, τ=7) per activity via the pure `_load_series`; form (TSB = CTL − ATL) and rest-day decay are derived on the client (`trainingLoadSeries`, taus must match).
 - All outbound `requests` calls pass `timeout=30`.

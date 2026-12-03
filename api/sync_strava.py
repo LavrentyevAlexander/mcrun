@@ -173,12 +173,57 @@ def fetch_all_athlete_shoes(token):
         timeout=30,
     )
     if resp.status_code != 200:
+        logging.warning("Strava athlete profile fetch failed: HTTP %s", resp.status_code)
         return []
-    shoes = resp.json().get("shoes", [])
+    data = resp.json()
+    if "shoes" not in data:
+        # Summary profile: the token lacks the profile:read_all scope, so only
+        # shoes used in a synced run reach the gear table (via fetch_gear).
+        logging.warning("Strava athlete profile has no shoe list — token needs the profile:read_all scope")
+        return []
+    shoes = data["shoes"]
     return [
         (s["id"], s.get("name", s["id"]), round(s.get("distance", 0) / 1000, 2))
         for s in shoes
     ]
+
+
+def upsert_gear(cur, strava_id: str, name: str, total_km: float) -> int:
+    """Insert/update a Strava shoe; returns gear.id.
+
+    A shoe Strava reports for the first time adopts a manually added row
+    (strava_id NULL) with the same name — case and spacing ignored — so the
+    photo and km limit set in the app survive and no duplicate appears.
+    """
+    cur.execute(
+        """
+        UPDATE gear SET strava_id = %s
+        WHERE id = (
+            SELECT id FROM gear
+            WHERE strava_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM gear WHERE strava_id = %s)
+              AND lower(regexp_replace(btrim(name), '\\s+', ' ', 'g'))
+                  = lower(regexp_replace(btrim(%s), '\\s+', ' ', 'g'))
+            ORDER BY id
+            LIMIT 1
+        )
+        """,
+        (strava_id, strava_id, name),
+    )
+    cur.execute(
+        """
+        INSERT INTO gear (strava_id, name, total_km, synced_at)
+        VALUES (%s, %s, %s, NOW())
+        ON CONFLICT (strava_id) DO UPDATE
+            SET name      = EXCLUDED.name,
+                total_km  = EXCLUDED.total_km,
+                synced_at = EXCLUDED.synced_at
+        RETURNING id
+        """,
+        (strava_id, name, total_km),
+    )
+    row = cur.fetchone()
+    return row["id"] if isinstance(row, dict) else row[0]
 
 
 def sync_strava() -> dict:
@@ -212,35 +257,11 @@ def sync_strava() -> dict:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 gear_db_ids = {}
                 for gid, name, total_km in athlete_shoes:
-                    cur.execute(
-                        """
-                        INSERT INTO gear (strava_id, name, total_km, synced_at)
-                        VALUES (%s, %s, %s, NOW())
-                        ON CONFLICT (strava_id) DO UPDATE
-                            SET name      = EXCLUDED.name,
-                                total_km  = EXCLUDED.total_km,
-                                synced_at = EXCLUDED.synced_at
-                        RETURNING id
-                        """,
-                        (gid, name, total_km),
-                    )
-                    gear_db_ids[gid] = cur.fetchone()["id"]
+                    gear_db_ids[gid] = upsert_gear(cur, gid, name, total_km)
 
                 for gid in activity_gear_ids - {s[0] for s in athlete_shoes}:
                     name, total_km = fetch_gear(token, gid)
-                    cur.execute(
-                        """
-                        INSERT INTO gear (strava_id, name, total_km, synced_at)
-                        VALUES (%s, %s, %s, NOW())
-                        ON CONFLICT (strava_id) DO UPDATE
-                            SET name      = EXCLUDED.name,
-                                total_km  = EXCLUDED.total_km,
-                                synced_at = EXCLUDED.synced_at
-                        RETURNING id
-                        """,
-                        (gid, name, total_km),
-                    )
-                    gear_db_ids[gid] = cur.fetchone()["id"]
+                    gear_db_ids[gid] = upsert_gear(cur, gid, name, total_km)
 
                 synced = 0
                 for act in activities:
