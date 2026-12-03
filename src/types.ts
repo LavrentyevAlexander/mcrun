@@ -148,6 +148,8 @@ export interface CalendarRun {
 export interface CalendarData {
   planned: GarminActivity[];
   actual: CalendarRun[];
+  /** Earliest date with a stored plan; runs before it have no plan record (null: none stored yet). */
+  plan_tracked_since?: string | null;
 }
 
 export type Tab = "home" | "runs" | "yearly" | "gear" | "health" | "calendar" | "competitions" | "goals" | "records" | "utmb";

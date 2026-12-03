@@ -62,6 +62,12 @@ class handler(BaseHTTPRequestHandler):
                     )
                     actual_rows = cur.fetchall()
 
+                    # Past plans are only kept since the TRUNCATE-free sync shipped
+                    # (Garmin drops completed workouts from its feed), so before the
+                    # earliest stored plan there's no record of what was planned.
+                    cur.execute("SELECT MIN(date)::text AS since FROM garmin_activities")
+                    tracked_since = cur.fetchone()["since"]
+
             planned = []
             for r in rows:
                 planned.append({
@@ -85,7 +91,7 @@ class handler(BaseHTTPRequestHandler):
                 }
                 for r in actual_rows
             ]
-            send_json(self, 200, {"planned": planned, "actual": actual})
+            send_json(self, 200, {"planned": planned, "actual": actual, "plan_tracked_since": tracked_since})
 
         except Exception as e:
             send_error(self, e)

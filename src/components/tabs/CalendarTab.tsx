@@ -1,5 +1,5 @@
 import type { CalendarData, CalendarRun, GarminActivity } from "../../types";
-import { localDateStr, formatDuration, planStatus, weekAdherence, weekStart, workoutType } from "../../utils";
+import { localDateStr, formatDuration, planKnown, planStatus, weekAdherence, weekStart, workoutType } from "../../utils";
 import type { PlanStatus } from "../../utils";
 import Skeleton from "../Skeleton";
 
@@ -106,8 +106,10 @@ export default function CalendarTab({ calendarData, calendarLoading, calendarErr
             const runs = runsByDate[dateStr] || [];
             const isToday = dateStr === todayStr;
             const isPast = dateStr < todayStr;
-            // Runs on a day with no planned run are shown as unplanned extras.
+            // Runs on a day with no planned run are shown as unplanned extras —
+            // but only where the plan is on record; earlier days just show the run.
             const hasPlannedRun = events.some((ev) => workoutType(ev.name, ev.activity_type) === "running");
+            const known = planKnown(dateStr, calendarData.plan_tracked_since);
             const empty = events.length === 0 && runs.length === 0;
             return (
               <div key={dateStr} className={`cal-row${isToday ? " cal-row--today" : ""}${isPast ? " cal-row--past" : ""}${empty ? " cal-row--rest" : ""}`}>
@@ -147,11 +149,12 @@ export default function CalendarTab({ calendarData, calendarLoading, calendarErr
                     );
                   })}
                   {!hasPlannedRun && runs.map((r) => (
-                    <div key={r.strava_id} className="cal-card cal-run cal-card--unplanned">
+                    <div key={r.strava_id} className={`cal-card cal-run${known ? " cal-card--unplanned" : ""}`}
+                      title={known ? undefined : "План на этот день не сохранён"}>
                       <div className="cal-card-top">
                         <span className="cal-card-emoji">🏃</span>
                         <span className="cal-card-name">{r.name}</span>
-                        <span className="cal-status cal-status--extra">вне плана</span>
+                        {known && <span className="cal-status cal-status--extra">вне плана</span>}
                       </div>
                       <div className="cal-card-meta">
                         <span>{r.km.toFixed(1)} км</span>

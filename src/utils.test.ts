@@ -4,7 +4,7 @@ import {
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
   zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
-  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays,
+  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -324,5 +324,13 @@ describe("heavyDays", () => {
     expect(Object.fromEntries(m)).toEqual({
       "2026-11-02": "intervals", "2026-11-03": "long", "2026-11-04": "intervals", "2026-11-05": "race",
     });
+  });
+});
+
+describe("planKnown", () => {
+  it("only trusts dates from the first stored plan on", () => {
+    expect(planKnown("2026-12-02", "2026-12-03")).toBe(false);
+    expect(planKnown("2026-12-03", "2026-12-03")).toBe(true);
+    expect(planKnown("2026-12-10", null)).toBe(false);
   });
 });

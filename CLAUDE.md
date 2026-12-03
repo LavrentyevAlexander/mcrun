@@ -111,6 +111,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 ## Garmin calendar (plan vs. actual)
 
 - `garmin_activities` holds **planned workouts**, not completed ones. Garmin drops a scheduled workout from its calendar feed once it's completed, so `_calendar.save_planned` never deletes rows dated today or earlier — they're the only record of the plan. Only future rows Garmin no longer lists (rescheduled/removed) are pruned, and only for months that were fetched successfully.
+- `GET /api/garmin_calendar` also returns `plan_tracked_since` (earliest stored plan). Before it no plan was kept (the old sync TRUNCATEd the table), so runs on those days are shown without the "вне плана" badge (`planKnown` in `src/utils.ts`).
 - Plan status (`done` / `missed` / `planned`) is derived on the client (`planStatus` in `src/utils.ts`) by matching planned *runs* to Strava runs on the same date. Non-running workouts are `untracked` — Strava sync only stores runs.
 - Dates use `Europe/Podgorica` (`tzdata` in requirements), not UTC.
 - Workout sport comes from the Garmin calendar item (`sportTypeKey` / `sportType` / `activityType` / `workoutType`, normalised by `_calendar.normalize_sport`, mirrored by `normalizeSport` in `src/utils.ts`). The workout name is only a fallback when Garmin reports no sport.

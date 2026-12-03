@@ -205,6 +205,11 @@ export function planStatus(
 
 /** Planned runs completed in the week starting `monday`, counting only days that
  *  are already decided (past days, plus today once it's done). */
+/** Whether the plan for `dateStr` is on record (plans before `trackedSince` were never stored). */
+export function planKnown(dateStr: string, trackedSince: string | null | undefined): boolean {
+  return !!trackedSince && dateStr >= trackedSince;
+}
+
 export function weekAdherence(
   planned: { date: string; name: string; activity_type: string }[],
   runDates: Set<string>,
