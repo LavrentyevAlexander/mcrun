@@ -5,17 +5,20 @@ Not a deployed endpoint (underscore prefix) — called from sync_garmin.sync_gar
 Each sync:
   1. re-fetches the last RECENT_NIGHTS nights (Garmin fills sleep score, HRV
      and readiness in with a delay, so a fresh row is often incomplete);
-  2. backfills nights missing from the table, newest → oldest, up to
-     HISTORY_DAYS back, capped at `limit` nights and `budget_sec` seconds.
+  2. backfills nights missing from the table — or stored by an older
+     PARSER_VERSION — newest → oldest, up to HISTORY_DAYS back, capped at
+     `limit` nights (BACKFILL_LIMIT) and `budget_sec` seconds.
 
 A night is one get_sleep_data call (its response already carries overnight HRV,
 resting HR and body-battery change); HRV / resting-HR endpoints are only hit
 when the sleep response lacks them. Training readiness is fetched for recent
-nights only. A rate-limit (429) stops the run and is reported to the caller,
-which arms the existing Garmin ban circuit breaker.
+nights only.
 
-Nights with no data (watch not worn) are still stored as an empty row so the
-backfill doesn't ask Garmin for them again every hour.
+Stopping: 429 (rate limit) and 401/403 (auth) stop the whole run and are
+reported to the caller — a 429 arms the existing Garmin ban circuit breaker.
+Any other failure of the sleep call leaves the night unstored, so it is
+retried next run. Only a night Garmin answered successfully with no sleep in
+it (watch not worn) is stored as an empty row, so the backfill moves on.
 """
 import logging
 import time
@@ -23,6 +26,13 @@ from datetime import date, datetime, timedelta, timezone
 
 RECENT_NIGHTS = 3
 HISTORY_DAYS = 365
+# History backfill is off until the parsed values have been checked against
+# Garmin Connect on live data; only the last RECENT_NIGHTS are refreshed.
+BACKFILL_LIMIT = 0
+
+# Bump when parse_* changes what it extracts: rows stored by an older version
+# count as missing for the backfill and are re-fetched and fully overwritten.
+PARSER_VERSION = 1
 
 FIELDS = (
     "sleep_score", "sleep_sec", "deep_sec", "light_sec", "rem_sec", "awake_sec",
@@ -31,8 +41,12 @@ FIELDS = (
 )
 
 
-class RateLimited(Exception):
-    """Garmin answered 429 — stop calling it for this run."""
+class StopSync(Exception):
+    """Garmin answered 429 or 401/403 — stop calling it for this run."""
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(detail)
+        self.reason = reason  # "rate_limited" | "auth_failed"
 
 
 def _num(v):
@@ -126,38 +140,46 @@ def parse_readiness(raw) -> dict:
 
 
 def dates_to_fetch(today: date, existing: set, recent: int = RECENT_NIGHTS,
-                   history_days: int = HISTORY_DAYS, limit: int = 10) -> tuple[list, list]:
-    """(recent nights to refresh, missing older nights to backfill — newest first, ≤ limit)."""
+                   history_days: int = HISTORY_DAYS, limit: int = BACKFILL_LIMIT) -> tuple[list, list]:
+    """(recent nights to refresh, missing older nights to backfill — newest first, ≤ limit).
+
+    `existing` holds nights stored by the current PARSER_VERSION."""
     recent_dates = [today - timedelta(days=i) for i in range(recent)]
     backfill = []
     for i in range(recent, history_days + 1):
+        if len(backfill) >= limit:
+            break
         d = today - timedelta(days=i)
         if d not in existing:
             backfill.append(d)
-            if len(backfill) >= limit:
-                break
     return recent_dates, backfill
 
 
-def _is_rate_limit(e: Exception) -> bool:
-    return "429" in str(e) or "TooManyRequests" in type(e).__name__
+def _stop_reason(e: Exception) -> str | None:
+    """'rate_limited' / 'auth_failed' when the error means no further call can succeed."""
+    msg, name = str(e), type(e).__name__
+    if "429" in msg or "TooManyRequests" in name:
+        return "rate_limited"
+    if "Authentication" in name or "(401)" in msg or "(403)" in msg:
+        return "auth_failed"
+    return None
 
 
-def _is_client_error(e: Exception) -> bool:
-    """A 4xx other than 429 (e.g. a date Garmin has no record for) — retrying won't help."""
-    return "API client error (4" in str(e)
+def _call(fetch, ds):
+    try:
+        return fetch(ds)
+    except Exception as e:
+        reason = _stop_reason(e)
+        if reason:
+            raise StopSync(reason, str(e)) from e
+        raise
 
 
 def fetch_night(client, d: date, with_readiness: bool) -> dict:
-    """All daily_health fields for the night ending on `d`. Raises RateLimited on 429;
+    """All daily_health fields for the night ending on `d`. Raises StopSync on 429/401/403;
     other failures of the main sleep call propagate, secondary calls are best-effort."""
     ds = d.isoformat()
-    try:
-        row = parse_sleep(client.get_sleep_data(ds))
-    except Exception as e:
-        if _is_rate_limit(e):
-            raise RateLimited(str(e)) from e
-        raise
+    row = parse_sleep(_call(client.get_sleep_data, ds))
 
     extra = []
     if "hrv_avg" not in row:
@@ -168,56 +190,67 @@ def fetch_night(client, d: date, with_readiness: bool) -> dict:
         extra.append((client.get_training_readiness, parse_readiness))
     for fetch, parse in extra:
         try:
-            for k, v in parse(fetch(ds)).items():
+            for k, v in parse(_call(fetch, ds)).items():
                 row.setdefault(k, v)
+        except StopSync:
+            raise
         except Exception as e:
-            if _is_rate_limit(e):
-                raise RateLimited(str(e)) from e
             logging.warning("Garmin %s for %s failed: %s", fetch.__name__, ds, e)
     return row
 
 
 def save_night(conn, d: date, row: dict):
-    """Upsert by date. A field missing from this fetch keeps its stored value."""
+    """Upsert by date, stamped with PARSER_VERSION.
+
+    Same parser version: a field missing from this fetch keeps its stored value
+    (Garmin fills nights in late). Different version: the row is overwritten,
+    so values from a buggy parser don't survive a re-fetch.
+    """
     cols = ", ".join(FIELDS)
     placeholders = ", ".join(["%s"] * len(FIELDS))
-    updates = ", ".join(f"{f} = COALESCE(EXCLUDED.{f}, daily_health.{f})" for f in FIELDS)
+    updates = ", ".join(
+        f"{f} = CASE WHEN daily_health.parser_version IS DISTINCT FROM EXCLUDED.parser_version"
+        f" THEN EXCLUDED.{f} ELSE COALESCE(EXCLUDED.{f}, daily_health.{f}) END"
+        for f in FIELDS
+    )
     with conn.cursor() as cur:
         cur.execute(
             f"""
-            INSERT INTO daily_health (date, {cols}, synced_at)
-            VALUES (%s, {placeholders}, NOW())
-            ON CONFLICT (date) DO UPDATE SET {updates}, synced_at = NOW()
+            INSERT INTO daily_health (date, {cols}, parser_version, synced_at)
+            VALUES (%s, {placeholders}, %s, NOW())
+            ON CONFLICT (date) DO UPDATE SET {updates},
+                parser_version = EXCLUDED.parser_version, synced_at = NOW()
             """,
-            (d, *[row.get(f) for f in FIELDS]),
+            (d, *[row.get(f) for f in FIELDS], PARSER_VERSION),
         )
     conn.commit()
 
 
-def sync_health(conn, client, today: date, budget_sec: float = 8.0, limit: int = 10) -> dict:
-    """Refresh recent nights and backfill history. Returns counts and whether Garmin rate-limited us."""
+def sync_health(conn, client, today: date, budget_sec: float = 8.0, limit: int = BACKFILL_LIMIT) -> dict:
+    """Refresh recent nights and backfill history. Returns counts and why the run stopped early, if it did."""
     with conn.cursor() as cur:
-        cur.execute("SELECT date FROM daily_health WHERE date >= %s", (today - timedelta(days=HISTORY_DAYS),))
+        cur.execute(
+            "SELECT date FROM daily_health WHERE date >= %s AND parser_version = %s",
+            (today - timedelta(days=HISTORY_DAYS), PARSER_VERSION),
+        )
         existing = {r[0] for r in cur.fetchall()}
     recent, backfill = dates_to_fetch(today, existing, limit=limit)
 
     started = time.monotonic()
-    result = {"recent": 0, "backfilled": 0, "rate_limited": False}
+    result = {"recent": 0, "backfilled": 0, "rate_limited": False, "auth_failed": False}
     for d, key in [(d, "recent") for d in recent] + [(d, "backfilled") for d in backfill]:
         # Recent nights always run; the time budget only caps the backfill.
         if key == "backfilled" and time.monotonic() - started > budget_sec:
             break
         try:
             row = fetch_night(client, d, with_readiness=key == "recent")
-        except RateLimited:
-            logging.warning("Garmin rate limit hit during health sync — stopping")
-            result["rate_limited"] = True
+        except StopSync as e:
+            logging.warning("Garmin health sync stopped at %s (%s): %s", d, e.reason, e)
+            result[e.reason] = True
             break
         except Exception as e:
-            logging.warning("Garmin sleep data for %s failed: %s", d, e)
-            if not _is_client_error(e):
-                continue  # not stored → retried next run
-            row = {}  # permanent: store an empty night so the backfill moves on
+            logging.warning("Garmin sleep data for %s failed, retrying next run: %s", d, e)
+            continue
         save_night(conn, d, row)
         result[key] += 1
     return result

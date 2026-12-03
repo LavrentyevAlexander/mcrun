@@ -77,7 +77,7 @@ garmin_metrics  id = 1 (single row, overwritten each sync: today's snapshot), hr
 daily_health  date (PK, wake-up date, Europe/Podgorica), sleep_score, sleep_sec, deep_sec,
               light_sec, rem_sec, awake_sec, sleep_start, sleep_end (local wall time),
               hrv_avg, hrv_status, resting_hr, avg_sleep_stress, respiration_avg,
-              body_battery_charged, training_readiness, synced_at
+              body_battery_charged, training_readiness, parser_version, synced_at
 utmb_index_history  date (unique), general_index, index_20k/50k/100k/100m, nationality, age_group, synced_at
 utmb_races    utmb_uri (unique), date, event_name, race_name, distance_km, elevation_m,
               time, pi_category, rank, rank_gender, total_ranked, is_dnf, country
@@ -119,9 +119,10 @@ Order inside `sync_garmin()`: personal records → today's snapshot (`garmin_met
 
 - One row per night, keyed by the **wake-up date** in Europe/Podgorica (`_calendar.local_today()`).
 - Every run re-fetches the last 3 nights (`RECENT_NIGHTS`) — Garmin fills sleep score / HRV / readiness in late. Upsert uses `COALESCE(new, stored)`, so a field missing from a later fetch keeps its value.
-- Then backfills nights **missing from the table**, newest → oldest, up to 365 days back, capped at 10 nights and ~8 s per run.
+- Then backfills nights **missing from the table or stored by an older `PARSER_VERSION`**, newest → oldest, up to 365 days back, capped at `BACKFILL_LIMIT` nights and ~8 s per run. **`BACKFILL_LIMIT` is 0 for now** — the parsed values are being checked against Garmin Connect on live data first; set it to ~10 once they match.
+- `parser_version`: bump `PARSER_VERSION` whenever a `parse_*` fix changes what is extracted. Rows from an older version are re-fetched by the backfill and fully overwritten (same-version upserts keep stored values for fields missing from the new fetch).
 - One `get_sleep_data` call per night (it already carries `avgOvernightHrv`, `hrvStatus`, `restingHeartRate`, `bodyBatteryChange`); `get_hrv_data` / `get_rhr_day` only when those are missing; `get_training_readiness` (morning `AFTER_WAKEUP_RESET` score) for recent nights only.
-- A 429 stops the run and arms the existing `ban_until` circuit breaker (`_set_ban_until`). A non-429 4xx stores an empty row so the backfill moves on; other errors leave the night unstored → retried next run. Nights with no data (watch not worn) are stored empty for the same reason.
+- 429 and 401/403 stop the whole run (`StopSync`); only 429 arms the existing `ban_until` circuit breaker (`_set_ban_until`). Every other failure leaves the night unstored → retried next run. A night is stored empty **only** when Garmin answered successfully with no sleep in it (watch not worn), so the backfill moves on.
 - Health tab (`HealthTab.tsx` + `src/components/HealthCharts.tsx`) requests `?days=393` (365 + 28 for the HRV norm). Hard days (`heavyDays` in `src/utils.ts`: competition dates / race names, ≥18 km or ≥100 min, interval-like names) and form (TSB from `trainingLoadSeries`) are shifted one night forward — a night follows the previous day's training. HRV, resting HR and form are separate panels on one x-axis, not a dual y-axis.
 
 ## UTMB sync notes

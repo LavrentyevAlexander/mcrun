@@ -167,7 +167,7 @@ def test_sync_refreshes_recent_nights_even_if_stored():
     conn = _Conn(existing={TODAY - timedelta(days=i) for i in range(0, 400)})
     client = _Client()
     res = sync_health(conn, client, TODAY)
-    assert res == {"recent": 3, "backfilled": 0, "rate_limited": False}
+    assert res == {"recent": 3, "backfilled": 0, "rate_limited": False, "auth_failed": False}
     assert conn.saved_dates() == [TODAY, TODAY - timedelta(days=1), TODAY - timedelta(days=2)]
     # Readiness only for recent nights; HRV/RHR endpoints skipped when sleep has them.
     assert {c[0] for c in client.calls} == {"sleep", "readiness"}
@@ -195,24 +195,86 @@ def test_sync_stops_on_rate_limit():
     night = (TODAY - timedelta(days=4)).isoformat()
     client = _Client(fail={("sleep", night): RuntimeError("Rate limit exceeded: 429 Too Many Requests")})
     conn = _Conn()
-    res = sync_health(conn, client, TODAY)
-    assert res == {"recent": 3, "backfilled": 1, "rate_limited": True}
+    res = sync_health(conn, client, TODAY, limit=10)
+    assert res == {"recent": 3, "backfilled": 1, "rate_limited": True, "auth_failed": False}
     assert ("sleep", (TODAY - timedelta(days=5)).isoformat()) not in client.calls
 
 
-def test_sync_transient_error_is_retried_later_but_client_error_is_stored_empty():
+class GarminConnectAuthenticationError(Exception):
+    """Same name as garminconnect's — _health matches on it without importing the library."""
+
+
+@pytest.mark.parametrize("err", [
+    GarminConnectAuthenticationError("Authentication failed: 401 Unauthorized"),
+    RuntimeError("API client error (403): Forbidden"),
+])
+def test_sync_stops_on_auth_error_without_storing(err):
+    client = _Client(fail={("sleep", (TODAY - timedelta(days=1)).isoformat()): err})
+    conn = _Conn()
+    res = sync_health(conn, client, TODAY, limit=10)
+    assert res == {"recent": 1, "backfilled": 0, "rate_limited": False, "auth_failed": True}
+    assert conn.saved_dates() == [TODAY]  # the failed night is not stored as "no data"
+    assert ("sleep", (TODAY - timedelta(days=2)).isoformat()) not in client.calls
+
+
+def test_sync_auth_error_on_secondary_call_also_stops():
+    bare = {"dailySleepDTO": {"sleepTimeSeconds": 25_000}}
+    ds = TODAY.isoformat()
+    client = _Client(sleep={ds: bare}, fail={("hrv", ds): RuntimeError("API client error (401): expired")})
+    conn = _Conn()
+    res = sync_health(conn, client, TODAY)
+    assert res["auth_failed"] and conn.saved == []
+
+
+def test_only_successful_empty_answers_are_stored_empty():
     transient = (TODAY - timedelta(days=3)).isoformat()
-    gone = (TODAY - timedelta(days=4)).isoformat()
-    client = _Client(fail={
-        ("sleep", transient): RuntimeError("Connection reset"),
-        ("sleep", gone): RuntimeError("API client error (400): bad date"),
-    })
+    bad_request = (TODAY - timedelta(days=4)).isoformat()
+    no_sleep = (TODAY - timedelta(days=5)).isoformat()
+    client = _Client(
+        fail={
+            ("sleep", transient): RuntimeError("Connection reset"),
+            ("sleep", bad_request): RuntimeError("API client error (400): bad date"),
+        },
+        sleep={no_sleep: {"dailySleepDTO": {"sleepTimeSeconds": 0}}},
+    )
     conn = _Conn()
     sync_health(conn, client, TODAY, limit=3)
     saved = dict((p[0], p) for p in conn.saved)
     assert date.fromisoformat(transient) not in saved
-    empty = saved[date.fromisoformat(gone)]
-    assert all(v is None for v in empty[1:])
+    assert date.fromisoformat(bad_request) not in saved
+    empty = dict(zip(_health.FIELDS, saved[date.fromisoformat(no_sleep)][1:]))
+    sleep_fields = ("sleep_score", "sleep_sec", "deep_sec", "light_sec", "rem_sec", "awake_sec", "sleep_start", "sleep_end")
+    assert all(empty[f] is None for f in sleep_fields)  # stored, but with no sleep in it
+
+
+def test_backfill_is_off_by_default():
+    conn = _Conn()
+    client = _Client()
+    res = sync_health(conn, client, TODAY)
+    assert res["backfilled"] == 0
+    assert conn.saved_dates() == [TODAY, TODAY - timedelta(days=1), TODAY - timedelta(days=2)]
+
+
+def test_rows_from_older_parser_version_are_refetched():
+    # sync_health only counts rows of the current PARSER_VERSION as present —
+    # the SELECT filters on it, so stale rows come back as backfill candidates.
+    stale = TODAY - timedelta(days=3)
+    recent, backfill = dates_to_fetch(TODAY, existing=set(), limit=1)
+    assert backfill == [stale]
+
+    executed = []
+
+    class Cur(_Cursor):
+        def execute(self, sql, params=None):
+            executed.append((sql, params))
+
+    class Conn(_Conn):
+        def cursor(self):
+            return Cur(self)
+
+    sync_health(Conn(), _Client(), TODAY)
+    select_sql, select_params = executed[0]
+    assert "parser_version = %s" in select_sql and select_params[-1] == _health.PARSER_VERSION
 
 
 def test_fetch_night_falls_back_to_hrv_and_rhr_endpoints():
@@ -231,12 +293,24 @@ def test_secondary_failure_keeps_sleep_data():
     assert row == {"sleep_sec": 25_000}
 
 
-def test_upsert_keeps_stored_values_for_missing_fields():
-    conn = _Conn()
-    _health.save_night(conn, TODAY, {"sleep_sec": 1})
-    sql_params = conn.saved[0]
-    assert sql_params[0] == TODAY
-    assert len(sql_params) == 1 + len(_health.FIELDS)
+def test_upsert_stamps_parser_version_and_overwrites_older_versions():
+    executed = []
+
+    class Cur(_Cursor):
+        def execute(self, sql, params=None):
+            executed.append((sql, params))
+
+    class Conn(_Conn):
+        def cursor(self):
+            return Cur(self)
+
+    _health.save_night(Conn(), TODAY, {"sleep_sec": 1})
+    sql, params = executed[0]
+    assert params[0] == TODAY and params[-1] == _health.PARSER_VERSION
+    assert len(params) == 2 + len(_health.FIELDS)
+    # Same version → keep stored values for missing fields; other version → overwrite.
+    assert "IS DISTINCT FROM EXCLUDED.parser_version THEN EXCLUDED.sleep_sec" in sql
+    assert "COALESCE(EXCLUDED.sleep_sec, daily_health.sleep_sec)" in sql
 
 
 # ── read-only token ─────────────────────────────────────────────────────
