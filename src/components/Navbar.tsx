@@ -1,65 +1,57 @@
-import { GoogleLogin } from "@react-oauth/google";
-import { FaTrophy, FaUser, FaArrowsRotate, FaRightFromBracket, FaBullseye, FaHeartPulse, FaMountain, FaSun, FaMoon } from "react-icons/fa6";
-import type { Tab } from "../types";
-import { TAB_META, NAV_TABS } from "../constants";
+import { FaArrowsRotate, FaBars, FaRightFromBracket, FaSun, FaMoon, FaUser } from "react-icons/fa6";
+import type { Session, Tab } from "../types";
+import { TAB_META, ALL_TABS } from "../constants";
 import { NAV_LOGO, NAV_LOGO_DARK } from "../constants";
-import { decodeJwt, googleBtnTheme } from "../utils";
 
 interface NavbarProps {
   activeTab: Tab;
-  googleCredential: string | null;
-  profileOpen: boolean;
+  session: Session;
+  settingsOpen: boolean;
   syncLoading: Record<string, boolean>;
   syncError: string;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   onTabClick: (tab: Tab) => void;
-  onProfileToggle: () => void;
+  onSettingsToggle: () => void;
   onSync: (source: "strava" | "garmin") => void;
-  onGoCompetitions: () => void;
-  onGoGoals: () => void;
-  onGoHealth: () => void;
-  onGoUtmb: () => void;
   onLogout: () => void;
-  onGoogleSuccess: (resp: { credential?: string }) => void;
   syncLabel: (src: "strava" | "garmin") => string;
   onLogoClick: () => void;
   onMenuOpen: () => void;
 }
 
+/**
+ * Signed-in navigation. Desktop: every section in the top bar; the burger
+ * holds only the theme switch and sync. Mobile: the hamburger opens the Drawer
+ * (unchanged). Rendered only with a session — signed out there is no menu.
+ */
 export default function Navbar({
   activeTab,
-  googleCredential,
-  profileOpen,
+  session,
+  settingsOpen,
   syncLoading,
   syncError,
   theme,
   onToggleTheme,
   onTabClick,
-  onProfileToggle,
+  onSettingsToggle,
   onSync,
-  onGoCompetitions,
-  onGoGoals,
-  onGoHealth,
-  onGoUtmb,
   onLogout,
-  onGoogleSuccess,
   syncLabel,
   onLogoClick,
   onMenuOpen,
 }: NavbarProps) {
-  const avatar = googleCredential ? decodeJwt(googleCredential).picture : null;
-
   return (
     <>
       <nav className="navbar">
         <img src={theme === "dark" ? NAV_LOGO_DARK : NAV_LOGO} alt="McRun" className="logo logo--link" onClick={onLogoClick} />
         <div className="nav-tabs">
-          {NAV_TABS.map((tab) => (
+          {ALL_TABS.map((tab) => (
             <button
               key={tab}
               className={`nav-tab${activeTab === tab ? " active" : ""}`}
               onClick={() => onTabClick(tab)}
+              title={TAB_META[tab].label}
             >
               {TAB_META[tab].icon}
               {TAB_META[tab].label}
@@ -67,18 +59,23 @@ export default function Navbar({
           ))}
         </div>
 
-        {/* Profile button — desktop */}
+        {/* Desktop: account + settings burger */}
         <div className="profile-wrap">
-          <button
-            className={`profile-btn${profileOpen ? " active" : ""}`}
-            onClick={onProfileToggle}
-            aria-label="Account"
-          >
-            {avatar
-              ? <img src={avatar} className="profile-avatar" alt="profile" referrerPolicy="no-referrer" />
-              : <FaUser />}
+          {session.picture
+            ? <img src={session.picture} className="profile-avatar nav-avatar" alt="" title={session.name ?? undefined} referrerPolicy="no-referrer" />
+            : <FaUser className="nav-avatar nav-avatar--icon" title={session.name ?? undefined} />}
+          <button className="nav-signout" onClick={onLogout} aria-label="Sign out" title="Sign out">
+            <FaRightFromBracket />
           </button>
-          {profileOpen && (
+          <button
+            className={`profile-btn${settingsOpen ? " active" : ""}`}
+            onClick={onSettingsToggle}
+            aria-label="Settings"
+            aria-expanded={settingsOpen}
+          >
+            <FaBars />
+          </button>
+          {settingsOpen && (
             <div className="profile-dropdown">
               <button
                 type="button"
@@ -95,45 +92,14 @@ export default function Navbar({
                 </span>
               </button>
               <div className="profile-divider" />
-              {googleCredential ? (
-                <>
-                  {syncError && <p className="profile-error">{syncError}</p>}
-                  {(["strava"] as const).map((src) => (
-                    <button key={src} className="profile-action" disabled={syncLoading[src]}
-                      onClick={() => onSync(src)}>
-                      <FaArrowsRotate className={syncLoading[src] ? "spin" : ""} />
-                      <span>{syncLabel(src)}</span>
-                    </button>
-                  ))}
-                  <button className="profile-action" disabled={syncLoading["garmin"]}
-                    onClick={() => onSync("garmin")}>
-                    <FaArrowsRotate className={syncLoading["garmin"] ? "spin" : ""} />
-                    <span>{syncLabel("garmin")}</span>
-                  </button>
-                  <div className="profile-divider" />
-                  <button className="profile-action" onClick={() => { onGoHealth(); onProfileToggle(); }}>
-                    <FaHeartPulse /><span>Health</span>
-                  </button>
-                  <button className="profile-action" onClick={() => { onGoCompetitions(); onProfileToggle(); }}>
-                    <FaTrophy /><span>Competitions</span>
-                  </button>
-                  <button className="profile-action" onClick={() => { onGoGoals(); onProfileToggle(); }}>
-                    <FaBullseye /><span>Goals</span>
-                  </button>
-                  <button className="profile-action" onClick={() => { onGoUtmb(); onProfileToggle(); }}>
-                    <FaMountain /><span>UTMB Index</span>
-                  </button>
-                  <div className="profile-divider" />
-                  <button className="profile-action profile-signout" onClick={() => { onLogout(); onProfileToggle(); }}>
-                    <FaRightFromBracket /><span>Sign out</span>
-                  </button>
-                </>
-              ) : (
-                <div className="profile-login">
-                  <p>Sign in to sync data</p>
-                  <GoogleLogin key={theme} theme={googleBtnTheme()} onSuccess={onGoogleSuccess} onError={() => {/* handled by parent */}} />
-                </div>
-              )}
+              {syncError && <p className="profile-error">{syncError}</p>}
+              {(["strava", "garmin"] as const).map((src) => (
+                <button key={src} className="profile-action" disabled={syncLoading[src]}
+                  onClick={() => onSync(src)}>
+                  <FaArrowsRotate className={syncLoading[src] ? "spin" : ""} />
+                  <span>{syncLabel(src)}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -143,7 +109,7 @@ export default function Navbar({
         </button>
       </nav>
 
-      {profileOpen && <div className="profile-overlay" onClick={onProfileToggle} />}
+      {settingsOpen && <div className="profile-overlay" onClick={onSettingsToggle} />}
     </>
   );
 }

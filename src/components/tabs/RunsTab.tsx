@@ -30,7 +30,6 @@ interface RunsTabProps {
   runsError: string;
   afterDate: string;
   allTime: boolean;
-  googleCredential: string | null;
   onAfterDateChange: (d: string) => void;
   onAllTimeChange: (v: boolean) => void;
   onLoad: () => void;
@@ -42,7 +41,6 @@ export default function RunsTab({
   runsError,
   afterDate,
   allTime,
-  googleCredential,
   onAfterDateChange,
   onAllTimeChange,
   onLoad,
@@ -112,21 +110,7 @@ export default function RunsTab({
   const easyPct = Math.round((zoneSec.slice(0, EASY_ZONES).reduce((a, b) => a + b, 0) / (zoneSec.reduce((a, b) => a + b, 0) || 1)) * 100);
   const weeklyZones = runsData ? weeklyZoneSeconds(runsData.activities, zones).slice(-WEEKS_SHOWN) : [];
 
-  function handleExport() {
-    const date = allTime ? "1970-01-01" : afterDate;
-    const url = `/api/stats?after_date=${date}&format=csv`;
-    const a = document.createElement("a");
-    a.href = url;
-    fetch(url, { headers: { Authorization: `Bearer ${googleCredential ?? ""}` } })
-      .then((res) => res.blob())
-      .then((blob) => {
-        const objectUrl = URL.createObjectURL(blob);
-        a.href = objectUrl;
-        a.download = "activities.csv";
-        a.click();
-        URL.revokeObjectURL(objectUrl);
-      });
-  }
+
 
   return (
     <>
@@ -151,10 +135,11 @@ export default function RunsTab({
         <button onClick={onLoad} disabled={runsLoading}>
           {runsLoading ? "Loading…" : "Load"}
         </button>
-        {googleCredential && runsData && (
-          <button onClick={handleExport} title="Download CSV">
+        {runsData && (
+          <a className="button-link" href={`/api/stats?after_date=${allTime ? "1970-01-01" : afterDate}&format=csv`}
+            download="activities.csv" title="Download CSV">
             Export CSV
-          </button>
+          </a>
         )}
       </div>
       {runsError && <p className="error">{runsError}</p>}

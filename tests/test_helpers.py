@@ -66,3 +66,48 @@ def test_get_conn_readonly_uses_pooled_url_and_read_only_session(monkeypatch):
     rw = _db.get_conn()
     assert (ro.url, ro.session) == ("postgres://pooler", {"readonly": True})
     assert (rw.url, rw.session) == ("postgres://direct", None)
+
+
+# Signed by server/auth.ts signSession({email, name, exp: 4102444800}, "test-secret") —
+# the middleware and api/_db.py must agree on the cookie format.
+TS_SESSION = (
+    "eyJlbWFpbCI6InJ1bm5lckBleGFtcGxlLmNvbSIsIm5hbWUiOiJSdW5uZXIiLCJleHAiOjQxMDI0NDQ4MDB9"
+    ".Kr1RnN9vaLtG7YDNEF7c3O8JEp0WEm72R9WDYjtuhb0"
+)
+
+
+@pytest.fixture
+def session_env(monkeypatch):
+    import _db
+    monkeypatch.setattr(_db, "SESSION_SECRET", "test-secret")
+    monkeypatch.setattr(_db, "ALLOWED_EMAIL", "runner@example.com")
+    return _db
+
+
+def test_session_cookie_signed_by_middleware_is_accepted(session_env):
+    _db = session_env
+    headers = {"Cookie": f"theme=dark; mcrun_session={TS_SESSION}"}
+    assert _db.session_from_headers(headers)["name"] == "Runner"
+    _db.verify_token(headers)       # write access, no Google call
+    _db.verify_read_token(headers)  # read access
+
+
+@pytest.mark.parametrize("cookie", [
+    TS_SESSION[:-2] + "AA",                                  # bad signature
+    "eyJlbWFpbCI6ImV2aWxAeC55eiIsImV4cCI6NDEwMjQ0NDgwMH0" + TS_SESSION[TS_SESSION.index("."):],  # swapped payload
+    "nonsense",
+    "",
+])
+def test_bad_session_cookie_is_rejected(session_env, cookie):
+    assert session_env.session_from_headers({"Cookie": f"mcrun_session={cookie}"}) is None
+
+
+def test_session_cookie_expiry_account_and_missing_secret(session_env, monkeypatch):
+    _db = session_env
+    headers = {"Cookie": f"mcrun_session={TS_SESSION}"}
+    assert _db.session_from_headers(headers, now=4102444800) is None
+    monkeypatch.setattr(_db, "ALLOWED_EMAIL", "someone@else")
+    assert _db.session_from_headers(headers) is None
+    monkeypatch.setattr(_db, "ALLOWED_EMAIL", "runner@example.com")
+    monkeypatch.setattr(_db, "SESSION_SECRET", None)
+    assert _db.session_from_headers(headers) is None

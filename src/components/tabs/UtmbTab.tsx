@@ -1,6 +1,4 @@
-import { GoogleLogin } from "@react-oauth/google";
 import type { UtmbStats } from "../../types";
-import { googleBtnTheme } from "../../utils";
 
 const PI_CATEGORIES: { key: "general_index" | "index_20k" | "index_50k" | "index_100k" | "index_100m"; label: string }[] = [
   { key: "general_index", label: "General" },
@@ -26,25 +24,9 @@ function Sparkline({ values }: { values: number[] }) {
 
 interface UtmbTabProps {
   utmbStats: UtmbStats | null;
-  googleCredential: string | null;
-  onGoogleSuccess: (resp: { credential?: string }) => void;
 }
 
-export default function UtmbTab({ utmbStats, googleCredential, onGoogleSuccess }: UtmbTabProps) {
-  if (!googleCredential) {
-    return (
-      <div style={{ textAlign: "center", padding: "2rem" }}>
-        <p style={{ marginBottom: "1rem" }}>Sign in to view UTMB Index</p>
-        <GoogleLogin
-          key={googleBtnTheme()}
-          theme={googleBtnTheme()}
-          onSuccess={onGoogleSuccess}
-          onError={() => {/* error handled by parent */}}
-        />
-      </div>
-    );
-  }
-
+export default function UtmbTab({ utmbStats }: UtmbTabProps) {
   const current = utmbStats?.current ?? null;
   const history = utmbStats?.history ?? [];
   const races = utmbStats?.races ?? [];

@@ -259,9 +259,11 @@ function TrainingSummary({ allTimeData, calendarEvents }: TrainingSummaryProps) 
 
 interface HomeTabProps extends TrainingSummaryProps {
   theme: "light" | "dark";
+  /** Signed out: picture, quote and weather only — no data blocks are rendered or fetched. */
+  signedIn: boolean;
 }
 
-export default function HomeTab({ theme, allTimeData, calendarEvents }: HomeTabProps) {
+export default function HomeTab({ theme, signedIn, allTimeData, calendarEvents }: HomeTabProps) {
   const [logoIdx, setLogoIdx] = useState(0);
   const logos = theme === "dark" ? LOGOS_DARK : LOGOS;
   const cycleLogo = () => setLogoIdx((i) => (i + 1) % logos.length);
@@ -282,7 +284,9 @@ export default function HomeTab({ theme, allTimeData, calendarEvents }: HomeTabP
         </blockquote>
       </div>
       <WeatherStrip />
-      <TrainingSummary allTimeData={allTimeData} calendarEvents={calendarEvents} />
+      {signedIn
+        ? <TrainingSummary allTimeData={allTimeData} calendarEvents={calendarEvents} />
+        : <a href="/login" className="button-link home-login">Войти</a>}
     </div>
   );
 }

@@ -6,13 +6,13 @@ from http.server import BaseHTTPRequestHandler
 
 import psycopg2.extras
 
-from _db import BadRequest, get_conn, read_json_body, send_error, send_json, validate, verify_token
+from _db import BadRequest, get_conn, read_json_body, send_error, send_json, validate, verify_read_token, verify_token
 
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
-            verify_token(self.headers)
+            verify_read_token(self.headers)
 
             with get_conn() as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

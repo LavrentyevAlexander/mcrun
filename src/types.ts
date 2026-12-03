@@ -162,6 +162,13 @@ export interface CalendarData {
   plan_tracked_since?: string | null;
 }
 
+/** The signed-in user (from GET /api/auth/me); "token" = read-only service token. */
+export interface Session {
+  name: string | null;
+  picture: string | null;
+  via: "session" | "token";
+}
+
 export type Tab = "home" | "runs" | "yearly" | "gear" | "health" | "calendar" | "competitions" | "goals" | "records" | "utmb";
 
 export interface UtmbIndexSnapshot {

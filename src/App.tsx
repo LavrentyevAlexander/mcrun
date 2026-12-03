@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { googleLogout } from "@react-oauth/google";
 import "./App.css";
-import type { CalendarData, DailyHealth, GarminMetrics, RecordProgression, GarminRecord, Competition, Goal, GoalStatus, StatsResponse, Tab, UtmbStats } from "./types";
-import { localDateStr, friendlyError, defaultDate, isTokenExpired, weekStart } from "./utils";
+import type { CalendarData, DailyHealth, GarminMetrics, RecordProgression, GarminRecord, Competition, Goal, GoalStatus, Session, StatsResponse, Tab, UtmbStats } from "./types";
+import { localDateStr, friendlyError, defaultDate, weekStart } from "./utils";
+import { LOGIN_PATH, legacyHashPath, loginUrl, pathForTab, safeNextPath, tabFromPath } from "./routes";
 
 import HomeTab from "./components/tabs/HomeTab";
 import RecordsTab from "./components/tabs/RecordsTab";
@@ -16,18 +17,26 @@ import GoalsTab from "./components/tabs/GoalsTab";
 import UtmbTab from "./components/tabs/UtmbTab";
 import Drawer from "./components/Drawer";
 import Navbar from "./components/Navbar";
+import LoginPage from "./components/LoginPage";
 
-const VALID_TABS = new Set<Tab>(["home", "runs", "yearly", "gear", "health", "calendar", "competitions", "goals", "records", "utmb"]);
-
-function tabFromHash(): Tab {
-  const hash = window.location.hash.slice(1) as Tab;
-  return VALID_TABS.has(hash) ? hash : "home";
+// Old #section links → the matching path, before the first render reads the URL.
+{
+  const legacy = legacyHashPath(window.location.hash);
+  if (legacy) window.history.replaceState(null, "", legacy);
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>(tabFromHash);
+  const [activeTab, setActiveTab] = useState<Tab>(() => tabFromPath(window.location.pathname));
+  const [onLoginPage, setOnLoginPage] = useState(() => window.location.pathname === LOGIN_PATH);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Auth: the session lives in an HttpOnly cookie, so ask the server who we are.
+  // Nothing with data is fetched or rendered until this says we're signed in.
+  const [session, setSession] = useState<Session | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(
     () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light")
   );
@@ -65,17 +74,8 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<Record<string, { status: string; records_synced: number | null; finished_at: string | null }>>({});
   const [syncLoading, setSyncLoading] = useState<Record<string, boolean>>({});
   const [syncError, setSyncError] = useState("");
-  const pendingSyncRef = useRef<"strava" | "garmin" | null>(null);
 
   // Competitions
-  const [googleCredential, setGoogleCredential] = useState<string | null>(() => {
-    const stored = localStorage.getItem("google_credential");
-    if (stored && isTokenExpired(stored)) {
-      localStorage.removeItem("google_credential");
-      return null;
-    }
-    return stored;
-  });
   const [competitions, setCompetitions] = useState<Competition[] | null>(null);
   const [competitionsLoading, setCompetitionsLoading] = useState(false);
   const [addLoading, setAddLoading] = useState(false);
@@ -121,42 +121,67 @@ export default function App() {
     });
   }
 
-  // Sync URL hash when tab changes — but don't add "#home" to a clean URL.
+  // Browser back/forward between sections.
   useEffect(() => {
-    if (activeTab === "home" && !window.location.hash) return;
-    window.location.hash = activeTab;
-  }, [activeTab]);
-
-  // Handle browser back/forward navigation
-  useEffect(() => {
-    const onHashChange = () => {
-      const tab = tabFromHash();
+    const onPopState = () => {
+      setOnLoginPage(window.location.pathname === LOGIN_PATH);
+      const tab = tabFromPath(window.location.pathname);
       setActiveTab(tab);
+      if (session) initTab(tab);
     };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [session]);
+
+  // Who am I? (public endpoint; answers {authenticated:false} without a session)
+  useEffect(() => {
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((me) => {
+        if (me.authenticated) setSession({ name: me.name ?? null, picture: me.picture ?? null, via: me.via });
+      })
+      .catch(() => { /* treated as signed out */ })
+      .finally(() => setAuthChecked(true));
   }, []);
 
-  // On mount: fetch always-needed data and lazy-init the initial tab.
+  // Signed in: load the always-needed data and the initial section.
+  // Signed out on a gated section (e.g. after the session expired): go sign in.
   useEffect(() => {
+    if (!authChecked || onLoginPage) return;
+    if (!session) {
+      if (activeTab !== "home") window.location.replace(loginUrl(window.location.pathname));
+      return;
+    }
     fetchSyncStatus();
     fetchAllTime();
     // Home summary shows today's planned workout, so load the calendar up front.
     initTab("calendar");
-    if (googleCredential) {
-      fetchGarminMetrics();
-      fetchUtmbStats();
-    }
+    fetchGarminMetrics();
+    fetchUtmbStats();
     initTab(activeTab);
-  }, []);
+  }, [authChecked, session]);
 
-  async function fetchGarminMetrics(token?: string | null) {
-    const t = token ?? googleCredential;
-    if (!t) return;
+  async function handleCredential(credential: string) {
+    setLoginLoading(true);
+    setLoginError("");
     try {
-      const res = await fetch("/api/garmin_metrics", {
-        headers: { Authorization: `Bearer ${t}` },
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential }),
       });
+      if (!res.ok) throw new Error(res.status === 401 ? "This Google account has no access." : `HTTP ${res.status}`);
+      // Full load so every section starts from a clean, signed-in state.
+      window.location.assign(safeNextPath(new URLSearchParams(window.location.search).get("next")));
+    } catch (e: unknown) {
+      setLoginError(e instanceof Error ? friendlyError(e.message) : "Sign-in failed");
+      setLoginLoading(false);
+    }
+  }
+
+  async function fetchGarminMetrics() {
+    try {
+      const res = await fetch("/api/garmin_metrics");
       if (res.ok) {
         const json = await res.json();
         if (json) setGarminMetrics(json);
@@ -166,15 +191,11 @@ export default function App() {
     }
   }
 
-  async function fetchHealthHistory(token?: string | null) {
-    const t = token ?? googleCredential;
-    if (!t) return;
+  async function fetchHealthHistory() {
     setHealthLoading(true);
     setHealthError("");
     try {
-      const res = await fetch(`/api/garmin_metrics?days=${HEALTH_HISTORY_DAYS}`, {
-        headers: { Authorization: `Bearer ${t}` },
-      });
+      const res = await fetch(`/api/garmin_metrics?days=${HEALTH_HISTORY_DAYS}`);
       if (handle401(res)) return;
       const json = await res.json();
       if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
@@ -186,13 +207,9 @@ export default function App() {
     }
   }
 
-  async function fetchUtmbStats(token?: string | null) {
-    const t = token ?? googleCredential;
-    if (!t) return;
+  async function fetchUtmbStats() {
     try {
-      const res = await fetch("/api/utmb", {
-        headers: { Authorization: `Bearer ${t}` },
-      });
+      const res = await fetch("/api/utmb");
       if (res.ok) {
         const json = await res.json();
         if (json) setUtmbStats(json);
@@ -211,25 +228,20 @@ export default function App() {
     }
   }
 
-  async function triggerSync(source: "strava" | "garmin", tokenOverride?: string) {
-    const token = tokenOverride ?? googleCredential;
-    if (!token) return;
+  async function triggerSync(source: "strava" | "garmin") {
     setSyncLoading((s) => ({ ...s, [source]: true }));
     setSyncError("");
     try {
-      const res = await fetch(`/api/sync_${source}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetch(`/api/sync_${source}`, { method: "POST" });
       let json: { error?: string; synced?: number } = {};
       try { json = await res.json(); } catch { /* non-JSON response */ }
-      if (res.status === 401 || res.status === 403) { pendingSyncRef.current = source; handleAuthExpired(); return; }
+      if (handle401(res)) return;
       if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
       await fetchSyncStatus();
       // Refresh data after sync
       fetchAllTime();
       if (source === "strava") { setRunsData(null); }
-      if (source === "garmin") { setRecords(null); fetchGarminMetrics(token); fetchHealthHistory(token); }
+      if (source === "garmin") { setRecords(null); fetchGarminMetrics(); fetchHealthHistory(); }
     } catch (e: unknown) {
       setSyncError(e instanceof Error ? friendlyError(e.message) : "Sync failed");
     } finally {
@@ -307,17 +319,10 @@ export default function App() {
     }
   }
 
-  function openLoginPanel() {
-    if (window.innerWidth < 1024) {
-      setMenuOpen(true);
-    } else {
-      setProfileOpen(true);
-    }
-  }
-
-  function handleAuthExpired() {
-    handleLogout();
-    openLoginPanel();
+  async function handleLogout() {
+    try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* cookie expires anyway */ }
+    googleLogout();
+    window.location.assign("/");
   }
 
   function isAuthMsg(msg: string): boolean {
@@ -325,50 +330,23 @@ export default function App() {
     return m === "Session expired. Please sign in again." || m === "Access denied.";
   }
 
-  function handleGoogleSuccess(credentialResponse: { credential?: string }) {
-    const token = credentialResponse.credential ?? null;
-    setGoogleCredential(token);
-    setAddError("");
-    setSyncError("");
-    if (token) localStorage.setItem("google_credential", token);
-    if (token) fetchGarminMetrics(token);
-    if (token) fetchUtmbStats(token);
-    if (token && initializedTabs.current.has("health")) fetchHealthHistory(token);
-    if (!competitions && !competitionsLoading) fetchCompetitions(token);
-    const pending = pendingSyncRef.current;
-    if (token && pending) {
-      pendingSyncRef.current = null;
-      setProfileOpen(false);
-      setMenuOpen(false);
-      triggerSync(pending, token);
-    }
-  }
-
-  function handleLogout() {
-    googleLogout();
-    setGoogleCredential(null);
-    setCompetitions(null);
-    setGarminMetrics(null);
-    setDailyHealth(null);
-    setUtmbStats(null);
-    localStorage.removeItem("google_credential");
+  /** The session cookie expired or was rejected → sign in again, then come back here. */
+  function handleAuthExpired() {
+    window.location.assign(loginUrl(window.location.pathname));
   }
 
   function handle401(res: Response): boolean {
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
       handleAuthExpired();
       return true;
     }
     return false;
   }
 
-  async function fetchCompetitions(token?: string | null) {
-    const t = token ?? googleCredential;
+  async function fetchCompetitions() {
     setCompetitionsLoading(true);
     try {
-      const res = await fetch("/api/competitions", {
-        headers: { Authorization: `Bearer ${t}` },
-      });
+      const res = await fetch("/api/competitions");
       const json = await res.json();
       if (handle401(res)) return;
       if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
@@ -388,10 +366,7 @@ export default function App() {
     try {
       const res = await fetch("/api/competitions", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${googleCredential}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
       const json = await res.json();
@@ -412,10 +387,7 @@ export default function App() {
     try {
       const res = await fetch("/api/competitions", {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${googleCredential}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, ...data }),
       });
       const json = await res.json();
@@ -434,7 +406,7 @@ export default function App() {
     try {
       const res = await fetch("/api/gear", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${googleCredential}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id,
           name: name || undefined,
@@ -458,7 +430,7 @@ export default function App() {
     try {
       const res = await fetch("/api/gear", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${googleCredential}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
           limit_km: limit_km ? Number(limit_km) : null,
@@ -497,7 +469,7 @@ export default function App() {
     try {
       const res = await fetch("/api/goals", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${googleCredential}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           year: Number(data.year),
           description: data.description,
@@ -526,7 +498,7 @@ export default function App() {
     try {
       const res = await fetch("/api/goals", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${googleCredential}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, ...data }),
       });
       const json = await res.json();
@@ -549,8 +521,8 @@ export default function App() {
     if (tab === "records") fetchRecords();
     if (tab === "goals") fetchGoals();
     if (tab === "calendar") fetchCalendarEvents();
-    if (tab === "competitions" && googleCredential) fetchCompetitions();
-    if (tab === "health" && googleCredential) {
+    if (tab === "competitions") fetchCompetitions();
+    if (tab === "health") {
       fetchHealthHistory();
       // Race dates mark hard days on the recovery chart.
       if (!competitions && !competitionsLoading) fetchCompetitions();
@@ -558,6 +530,8 @@ export default function App() {
   }
 
   function goTab(tab: Tab) {
+    const path = pathForTab(tab);
+    if (window.location.pathname !== path) window.history.pushState(null, "", path);
     setActiveTab(tab);
     initTab(tab);
   }
@@ -571,25 +545,42 @@ export default function App() {
     return `Sync ${src.charAt(0).toUpperCase() + src.slice(1)}${ago ? ` · ${ago}` : ""}`;
   }
 
+  if (onLoginPage) {
+    return (
+      <div className="container">
+        <LoginPage theme={theme} error={loginError} loading={loginLoading} onCredential={handleCredential} />
+      </div>
+    );
+  }
+
+  // Signed out (or not known yet): the data-free home only — no menu, no links.
+  if (!session) {
+    return (
+      <div className="container">
+        <div className="tab-content">
+          {/* Other sections wait for the auth check (middleware already redirected signed-out loads). */}
+          {activeTab === "home" && (
+            <HomeTab theme={theme} signedIn={false} allTimeData={null} calendarEvents={null} />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <Navbar
         activeTab={activeTab}
-        googleCredential={googleCredential}
-        profileOpen={profileOpen}
+        session={session}
+        settingsOpen={settingsOpen}
         syncLoading={syncLoading}
         syncError={syncError}
         theme={theme}
         onToggleTheme={toggleTheme}
         onTabClick={goTab}
-        onProfileToggle={() => setProfileOpen((o) => !o)}
+        onSettingsToggle={() => setSettingsOpen((o) => !o)}
         onSync={triggerSync}
-        onGoCompetitions={() => goTab("competitions")}
-        onGoGoals={() => goTab("goals")}
-        onGoHealth={() => goTab("health")}
-        onGoUtmb={() => goTab("utmb")}
         onLogout={handleLogout}
-        onGoogleSuccess={handleGoogleSuccess}
         syncLabel={syncLabel}
         onLogoClick={() => goTab("home")}
         onMenuOpen={() => setMenuOpen(true)}
@@ -598,7 +589,6 @@ export default function App() {
       <Drawer
         open={menuOpen}
         activeTab={activeTab}
-        googleCredential={googleCredential}
         syncLoading={syncLoading}
         syncError={syncError}
         theme={theme}
@@ -611,7 +601,6 @@ export default function App() {
         onGoHealth={() => goTab("health")}
         onGoUtmb={() => goTab("utmb")}
         onLogout={handleLogout}
-        onGoogleSuccess={handleGoogleSuccess}
         syncLabel={syncLabel}
       />
 
@@ -620,7 +609,7 @@ export default function App() {
 
           {/* ── HOME ── */}
           {activeTab === "home" && (
-            <HomeTab theme={theme} allTimeData={allTimeData} calendarEvents={calendarData?.planned ?? null} />
+            <HomeTab theme={theme} signedIn allTimeData={allTimeData} calendarEvents={calendarData?.planned ?? null} />
           )}
 
           {/* ── HEALTH ── */}
@@ -632,8 +621,6 @@ export default function App() {
               healthError={healthError}
               allTimeData={allTimeData}
               competitions={competitions}
-              googleCredential={googleCredential}
-              onGoogleSuccess={handleGoogleSuccess}
             />
           )}
 
@@ -644,7 +631,7 @@ export default function App() {
               competitions={competitions}
               allTimeLoading={allTimeLoading}
               allTimeError={allTimeError}
-              googleCredential={googleCredential}
+              canEdit={session.via === "session"}
               gearError={gearError}
               onSaveGearEdit={saveGearEdit}
               onAddGear={addGear}
@@ -659,7 +646,6 @@ export default function App() {
               runsError={runsError}
               afterDate={afterDate}
               allTime={allTime}
-              googleCredential={googleCredential}
               onAfterDateChange={setAfterDate}
               onAllTimeChange={setAllTime}
               onLoad={fetchRuns}
@@ -679,14 +665,12 @@ export default function App() {
           {/* ── COMPETITIONS ── */}
           {activeTab === "competitions" && (
             <CompetitionsTab
-              googleCredential={googleCredential}
               competitions={competitions}
               competitionsLoading={competitionsLoading}
               addError={addError}
               addLoading={addLoading}
               onAddCompetition={addCompetition}
               onSaveEdit={saveEdit}
-              onGoogleSuccess={handleGoogleSuccess}
             />
           )}
 
@@ -696,7 +680,7 @@ export default function App() {
               goals={goals}
               goalsLoading={goalsLoading}
               goalsError={goalsError}
-              googleCredential={googleCredential}
+              canEdit={session.via === "session"}
               goalsAddLoading={goalsAddLoading}
               onAddGoal={addGoal}
               onSaveGoalEdit={saveGoalEdit}
@@ -712,8 +696,6 @@ export default function App() {
           {activeTab === "utmb" && (
             <UtmbTab
               utmbStats={utmbStats}
-              googleCredential={googleCredential}
-              onGoogleSuccess={handleGoogleSuccess}
             />
           )}
 

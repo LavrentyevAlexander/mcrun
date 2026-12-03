@@ -1,8 +1,7 @@
-import { GoogleLogin } from "@react-oauth/google";
 import type { Competition, DailyHealth, GarminMetrics, StatsResponse } from "../../types";
 import React, { useMemo, useState } from "react";
 import {
-  baselineBand, googleBtnTheme, heavyDays, localDateStr, raceDates, sleepSummary, trainingLoadSeries,
+  baselineBand, heavyDays, localDateStr, raceDates, sleepSummary, trainingLoadSeries,
   type HeavyKind, type LoadPoint, type SleepSummary,
 } from "../../utils";
 import { RecoveryChart, SleepDurationChart, SleepScheduleChart, SleepStageLegend } from "../HealthCharts";
@@ -218,28 +217,11 @@ interface HealthTabProps {
   healthError: string;
   allTimeData: StatsResponse | null;
   competitions: Competition[] | null;
-  googleCredential: string | null;
-  onGoogleSuccess: (resp: { credential?: string }) => void;
 }
 
 export default function HealthTab({
   garminMetrics, dailyHealth, healthLoading, healthError, allTimeData, competitions,
-  googleCredential, onGoogleSuccess,
 }: HealthTabProps) {
-  if (!googleCredential) {
-    return (
-      <div style={{ textAlign: "center", padding: "2rem" }}>
-        <p style={{ marginBottom: "1rem" }}>Sign in to view health metrics</p>
-        <GoogleLogin
-          key={googleBtnTheme()}
-          theme={googleBtnTheme()}
-          onSuccess={onGoogleSuccess}
-          onError={() => {/* error handled by parent */}}
-        />
-      </div>
-    );
-  }
-
   return (
     <>
     <div className="health-tiles">

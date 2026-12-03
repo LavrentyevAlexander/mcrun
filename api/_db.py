@@ -1,5 +1,9 @@
+import base64
+import hashlib
+import hmac as _hmac
 import json
 import logging
+import time
 import os
 import sys
 
@@ -18,6 +22,9 @@ ALLOWED_EMAIL = os.environ.get("ALLOWED_EMAIL")
 # Static bearer token for read-only consumers (scripts, other agents) — accepted by
 # verify_read_token() on GET endpoints only, never by verify_token() on writes.
 READONLY_TOKEN = os.environ.get("READONLY_TOKEN")
+# Signs the mcrun_session cookie set by middleware.ts (server/auth.ts) at sign-in.
+SESSION_SECRET = os.environ.get("SESSION_SECRET")
+SESSION_COOKIE = "mcrun_session"
 
 log = logging.getLogger("mcrun")
 
@@ -39,7 +46,46 @@ def get_conn(readonly: bool = False):
     return conn
 
 
+def _b64url_decode(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def session_from_headers(headers, now: float | None = None) -> dict | None:
+    """The signed session cookie's payload, or None if absent/invalid/expired.
+
+    Same format as server/auth.ts: <b64url(json)>.<b64url(HMAC-SHA256(SESSION_SECRET, b64url(json)))>.
+    """
+    if not SESSION_SECRET:
+        return None
+    value = None
+    for part in (headers.get("Cookie") or "").split(";"):
+        name, _, val = part.strip().partition("=")
+        if name == SESSION_COOKIE:
+            value = val
+    if not value or value.count(".") != 1:
+        return None
+    body, sig = value.split(".")
+    expected = _hmac.new(SESSION_SECRET.encode(), body.encode(), hashlib.sha256).digest()
+    try:
+        if not _hmac.compare_digest(_b64url_decode(sig), expected):
+            return None
+        payload = json.loads(_b64url_decode(body))
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("exp"), (int, float)):
+        return None
+    if payload["exp"] <= (time.time() if now is None else now):
+        return None
+    if ALLOWED_EMAIL and payload.get("email") != ALLOWED_EMAIL:
+        return None
+    return payload
+
+
 def verify_token(headers):
+    """Write access: the signed session cookie, or a Google ID token as Bearer."""
+    if session_from_headers(headers):
+        return
+
     from google.auth.transport import requests as google_requests
     from google.oauth2 import id_token
     import requests as _requests
@@ -70,7 +116,7 @@ def verify_token(headers):
 
 
 def verify_read_token(headers):
-    """Auth for read-only GETs: the READONLY_TOKEN, or a Google ID token like verify_token()."""
+    """Auth for read-only GETs: the READONLY_TOKEN, or whatever verify_token() accepts."""
     import hmac
 
     auth = headers.get("Authorization", "")

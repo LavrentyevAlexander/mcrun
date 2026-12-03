@@ -12,7 +12,8 @@ interface GearTabProps {
   allTimeData: StatsResponse | null;
   allTimeLoading: boolean;
   allTimeError: string;
-  googleCredential: string | null;
+  /** Signed in with a session (write access). */
+  canEdit: boolean;
   gearError: string;
   onSaveGearEdit: (id: number, name: string, limit_km: string, image_url: string) => Promise<void>;
   onAddGear: (name: string, limit_km: string, image_url: string) => Promise<void>;
@@ -69,7 +70,7 @@ export default function GearTab({
   allTimeData,
   allTimeLoading,
   allTimeError,
-  googleCredential,
+  canEdit,
   gearError,
   onSaveGearEdit,
   onAddGear,
@@ -110,7 +111,7 @@ export default function GearTab({
                 <th>Wear</th>
                 <th>Status</th>
                 <th>Replace by</th>
-                {googleCredential && <th></th>}
+                {canEdit && <th></th>}
               </tr>
             </thead>
             <tbody>
@@ -127,7 +128,7 @@ export default function GearTab({
                     : wear < 80 ? "var(--scale-5)"
                     : "var(--stat-danger-fg)";
 
-                  if (googleCredential && gearEditingId === info.id) {
+                  if (canEdit && gearEditingId === info.id) {
                     return (
                       <tr key={name} className="gear-edit-row">
                         <td data-label="Shoe"><input value={gearEditForm.name} onChange={(e) => setGearEditForm((f) => ({ ...f, name: e.target.value }))} style={{ width: "100%" }} /></td>
@@ -172,7 +173,7 @@ export default function GearTab({
                           ? `${fmtForecastDate(forecast.date)} (~${Math.round(forecast.weeksLeft!)} wk)`
                           : "—"}
                       </td>
-                      {googleCredential && (
+                      {canEdit && (
                         <td>
                           <button
                             onClick={() => { setGearEditingId(info.id); setGearEditForm({ name, limit_km: String(info.limit_km ?? ""), image_url: info.image_url ?? "" }); }}
@@ -187,7 +188,7 @@ export default function GearTab({
           </table>
 
           <GearByType allTimeData={allTimeData} competitions={competitions} />
-          {googleCredential && (
+          {canEdit && (
             <details style={{ marginTop: "1.5rem" }}>
               <summary style={{ cursor: "pointer", marginBottom: "0.75rem" }}>Add shoe</summary>
               <form onSubmit={handleAddGear} style={{ display: "flex", flexDirection: "column", gap: "0.5rem", maxWidth: 420 }}>

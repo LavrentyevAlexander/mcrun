@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { GoogleLogin } from "@react-oauth/google";
 import { FaArrowUpRightFromSquare } from "react-icons/fa6";
 import type { Competition } from "../../types";
-import { localDateStr, googleBtnTheme } from "../../utils";
+import { localDateStr } from "../../utils";
 import Skeleton from "../Skeleton";
 
 type CompFormData = { competition: string; location: string; date: string; distance: string; time: string; rank: string; link: string };
@@ -10,25 +9,21 @@ type CompFormData = { competition: string; location: string; date: string; dista
 const emptyForm: CompFormData = { competition: "", location: "", date: "", distance: "", time: "", rank: "", link: "" };
 
 interface CompetitionsTabProps {
-  googleCredential: string | null;
   competitions: Competition[] | null;
   competitionsLoading: boolean;
   addError: string;
   addLoading: boolean;
   onAddCompetition: (data: CompFormData) => Promise<void>;
   onSaveEdit: (id: number, data: CompFormData) => Promise<void>;
-  onGoogleSuccess: (resp: { credential?: string }) => void;
 }
 
 export default function CompetitionsTab({
-  googleCredential,
   competitions,
   competitionsLoading,
   addError,
   addLoading,
   onAddCompetition,
   onSaveEdit,
-  onGoogleSuccess,
 }: CompetitionsTabProps) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<CompFormData>(emptyForm);
@@ -49,18 +44,7 @@ export default function CompetitionsTab({
 
   return (
     <div>
-      {!googleCredential ? (
-        <div style={{ textAlign: "center", padding: "2rem" }}>
-          <p style={{ marginBottom: "1rem" }}>Sign in to view competitions</p>
-          <GoogleLogin
-            key={googleBtnTheme()}
-            theme={googleBtnTheme()}
-            onSuccess={onGoogleSuccess}
-            onError={() => {/* error handled by parent */}}
-          />
-        </div>
-      ) : (
-        <>
+      <>
           {competitionsLoading && <Skeleton variant="table" rows={6} />}
           {addError && <p className="error">{addError}</p>}
           {!competitionsLoading && competitions && (
@@ -134,8 +118,7 @@ export default function CompetitionsTab({
               <button type="submit" disabled={addLoading}>{addLoading ? "Saving…" : "Add"}</button>
             </form>
           </details>
-        </>
-      )}
+      </>
     </div>
   );
 }

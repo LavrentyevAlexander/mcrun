@@ -9,7 +9,8 @@ interface GoalsTabProps {
   goals: Goal[] | null;
   goalsLoading: boolean;
   goalsError: string;
-  googleCredential: string | null;
+  /** Signed in with a session (write access). */
+  canEdit: boolean;
   goalsAddLoading: boolean;
   onAddGoal: (data: GoalAddData) => Promise<void>;
   onSaveGoalEdit: (id: number, data: GoalEditData) => Promise<void>;
@@ -44,7 +45,7 @@ export default function GoalsTab({
   goals,
   goalsLoading,
   goalsError,
-  googleCredential,
+  canEdit,
   goalsAddLoading,
   onAddGoal,
   onSaveGoalEdit,
@@ -121,7 +122,7 @@ export default function GoalsTab({
                   </div>
                   <span className="goal-desc">{g.description}</span>
                   {g.result && <span className="goal-result">{g.result}</span>}
-                  {googleCredential && (
+                  {canEdit && (
                     <button className="goal-edit-btn" onClick={() => {
                       setGoalsEditingId(g.id);
                       setGoalsEditForm({ description: g.description, status: g.status, result: g.result ?? "" });
@@ -133,7 +134,7 @@ export default function GoalsTab({
           </div>
         );
       })}
-      {googleCredential && (
+      {canEdit && (
         <details style={{ marginTop: "1.5rem" }}>
           <summary style={{ cursor: "pointer", marginBottom: "0.75rem" }}>Add goal</summary>
           <form onSubmit={handleAdd} style={{ display: "flex", flexDirection: "column", gap: "0.5rem", maxWidth: 420 }}>

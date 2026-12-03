@@ -217,17 +217,119 @@
    Desktop breakpoint — show tabs & profile
    ════════════════════════════════════════ */
 @media (min-width: 1024px) {
+  /* Desktop: logo | every section | avatar · sign out · settings burger */
+  .navbar {
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .navbar .logo {
+    position: static;
+    flex-shrink: 0;
+  }
+
   .nav-tabs {
     display: flex;
+    flex: 1;
+    justify-content: center;
+    min-width: 0;
   }
 
   .profile-wrap {
     display: flex;
+    position: relative;
+    right: auto;
+    gap: 0.35rem;
+    flex-shrink: 0;
   }
 
   .hamburger {
     display: none;
   }
+}
+
+/* 1024–1279px: ten sections don't fit with labels — icons, label on hover. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .nav-tab {
+    font-size: 0;
+    padding: 0 0.7rem;
+  }
+
+  .nav-tab svg {
+    font-size: 1.05rem;
+  }
+}
+
+.nav-avatar {
+  width: 26px;
+  height: 26px;
+}
+
+.nav-avatar--icon {
+  color: var(--clr-muted);
+  width: 18px;
+  height: 18px;
+}
+
+.nav-signout {
+  background: transparent;
+  border: none;
+  color: var(--clr-muted);
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-signout:hover:not(:disabled) {
+  background: var(--tint-brand);
+  color: var(--clr-brand);
+}
+
+/* Signed-out home: one call to action under the weather */
+.home-login {
+  margin-top: 0.25rem;
+  padding: 0.55rem 2rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* /login */
+.login-page {
+  min-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+.login-logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+}
+
+.login-title {
+  margin: 0;
+  font-family: "Oswald", system-ui, sans-serif;
+  font-size: 1.8rem;
+  color: var(--clr-heading);
+}
+
+.login-sub {
+  margin: 0 0 0.5rem;
+  color: var(--clr-muted);
+}
+
+.login-back {
+  margin-top: 1rem;
+  color: var(--clr-muted);
+  font-size: var(--font-sm);
 }
 
 /* ════════════════════════════════════════
@@ -768,7 +870,7 @@
 /* ════════════════════════════════════════
    Buttons
    ════════════════════════════════════════ */
-button {
+button, .button-link {
   padding: 0.45rem 1.1rem;
   background: var(--clr-brand);
   color: var(--on-brand);
@@ -783,8 +885,14 @@ button:disabled {
   cursor: not-allowed;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled), .button-link:hover {
   background: var(--clr-brand-dk);
+}
+
+.button-link {
+  display: inline-block;
+  text-decoration: none;
+  line-height: normal;
 }
 
 /* ════════════════════════════════════════

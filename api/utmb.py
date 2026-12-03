@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler
 
 import psycopg2.extras
 
-from _db import get_conn, send_error, send_json, verify_token
+from _db import get_conn, send_error, send_json, verify_read_token, verify_token
 
 _HISTORY_LIMIT = 365
 _RACES_LIMIT = 20
@@ -30,7 +30,7 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             try:
-                verify_token(self.headers)
+                verify_read_token(self.headers)
             except PermissionError as e:
                 return send_json(self, 401, {"error": str(e)})
 

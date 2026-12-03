@@ -18,5 +18,11 @@
         "iad1"
       ]
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/:section(login|runs|yearly|gear|health|calendar|competitions|goals|records|utmb)",
+      "destination": "/index.html"
+    }
+  ]
 }

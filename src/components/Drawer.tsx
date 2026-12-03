@@ -1,13 +1,10 @@
-import { GoogleLogin } from "@react-oauth/google";
 import { FaTrophy, FaArrowsRotate, FaRightFromBracket, FaBullseye, FaHeartPulse, FaMountain, FaSun, FaMoon } from "react-icons/fa6";
 import type { Tab } from "../types";
 import { TAB_META, NAV_TABS } from "../constants";
-import { googleBtnTheme } from "../utils";
 
 interface DrawerProps {
   open: boolean;
   activeTab: Tab;
-  googleCredential: string | null;
   syncLoading: Record<string, boolean>;
   syncError: string;
   theme: "light" | "dark";
@@ -20,14 +17,12 @@ interface DrawerProps {
   onGoHealth: () => void;
   onGoUtmb: () => void;
   onLogout: () => void;
-  onGoogleSuccess: (resp: { credential?: string }) => void;
   syncLabel: (src: "strava" | "garmin") => string;
 }
 
 export default function Drawer({
   open,
   activeTab,
-  googleCredential,
   syncLoading,
   syncError,
   theme,
@@ -40,7 +35,6 @@ export default function Drawer({
   onGoHealth,
   onGoUtmb,
   onLogout,
-  onGoogleSuccess,
   syncLabel,
 }: DrawerProps) {
   if (!open) return null;
@@ -78,8 +72,7 @@ export default function Drawer({
 
         <div className="drawer-divider" />
 
-        {googleCredential ? (
-          <>
+        <>
             {syncError && <p className="profile-error" style={{ padding: "0 1.5rem" }}>{syncError}</p>}
             {(["strava"] as const).map((src) => (
               <button key={src} className="drawer-item" disabled={syncLoading[src]}
@@ -120,13 +113,7 @@ export default function Drawer({
             <button className="drawer-item drawer-signout" onClick={() => { onLogout(); onClose(); }}>
               <FaRightFromBracket />Sign out
             </button>
-          </>
-        ) : (
-          <div className="drawer-login">
-            <p>Sign in to sync data</p>
-            <GoogleLogin key={theme} theme={googleBtnTheme()} type="icon" shape="circle" onSuccess={(c) => { onGoogleSuccess(c); onClose(); }} onError={() => {/* handled by parent */}} />
-          </div>
-        )}
+        </>
       </div>
     </div>
   );

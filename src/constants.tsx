@@ -15,7 +15,10 @@ export const TAB_META: Record<string, { label: string; icon: React.ReactNode }> 
   utmb:         { label: "UTMB Index",     icon: <FaMountain /> },
 };
 
+/** Mobile drawer's section list (the rest sit below the sync buttons there). */
 export const NAV_TABS: Tab[] = ["home", "runs", "yearly", "gear", "calendar", "records"];
+/** Desktop top bar: every section. */
+export const ALL_TABS: Tab[] = ["home", "runs", "yearly", "gear", "calendar", "records", "health", "competitions", "goals", "utmb"];
 
 export const LOGOS = ["/logo.png", "/logo-2.png", "/logo-3.jpg", "/logo-4.png"];
 export const LOGOS_DARK = ["/logo_black.jpeg", "/logo-2_black.jpeg", "/logo-3_black.jpeg", "/logo-4_black.jpeg"];
