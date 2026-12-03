@@ -62,6 +62,8 @@ The frontend stores the Google credential JWT in `localStorage` and sends it as 
 | `api/utmb.py`            | GET: UTMB Index history + synced races. POST: manual sync trigger (calls `_utmb.sync_utmb`). Requires auth. |
 | `tests/`                 | Python tests (pytest). Frontend tests live next to `src/utils.ts`. |
 
+**Functions run in `fra1` (Frankfurt)** — `vercel.json` `regions`, next to the Neon database in `eu-central-1`. The default `iad1` put a transatlantic round trip on every query (~1.4 s per `garmin_calendar` call).
+
 **Vercel Hobby plan caps a deployment at 12 Serverless Functions.** Every non-underscore-prefixed file directly in `api/` is one function (Vercel skips `_`-prefixed files, same convention as `_db.py`). The project sits exactly at 12 — before adding a new endpoint, either delete/merge an existing one or put the new logic in an underscore-prefixed shared module and reuse an existing route for any HTTP access it needs (this is why `_utmb.py` holds the sync logic but `utmb.py` — not a second file — exposes both GET read and POST manual-trigger).
 
 ## Database schema (summary)
