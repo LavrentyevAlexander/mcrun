@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { StatsResponse } from "../../types";
 import Skeleton from "../Skeleton";
 import { gearForecast } from "../../utils";
+import { NAV_LOGO } from "../../constants";
 
 function fmtForecastDate(iso: string): string {
   return new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -155,7 +156,16 @@ export default function GearTab({
           className="gear-tooltip"
           style={{ top: gearTooltip.top, left: gearTooltip.left }}
         >
-          <img src={gearTooltip.imageUrl} alt={gearTooltip.name} />
+          <img
+            key={gearTooltip.imageUrl}
+            src={gearTooltip.imageUrl}
+            alt={gearTooltip.name}
+            // Shop sites often refuse hotlinking (e.g. HTTP 403) — show the app's sneaker instead of a broken image.
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (!img.src.endsWith(NAV_LOGO)) img.src = NAV_LOGO;
+            }}
+          />
           <span>{gearTooltip.name}</span>
         </div>
       )}
