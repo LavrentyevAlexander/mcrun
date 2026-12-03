@@ -107,6 +107,8 @@ export interface HrZonesInfo {
 export interface StatsResponse {
   activities: Activity[];
   gear_summary: Record<string, GearInfo>;
+  /** Past competitions, date + name only (public; full records need sign-in). */
+  race_days?: { date: string; name: string }[];
   hr_zones?: HrZonesInfo;
   error?: string;
 }

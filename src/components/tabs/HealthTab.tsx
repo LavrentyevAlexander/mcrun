@@ -2,7 +2,7 @@ import { GoogleLogin } from "@react-oauth/google";
 import type { Competition, DailyHealth, GarminMetrics, StatsResponse } from "../../types";
 import React, { useMemo, useState } from "react";
 import {
-  baselineBand, googleBtnTheme, heavyDays, localDateStr, sleepSummary, trainingLoadSeries,
+  baselineBand, googleBtnTheme, heavyDays, localDateStr, raceDates, sleepSummary, trainingLoadSeries,
   type HeavyKind, type LoadPoint, type SleepSummary,
 } from "../../utils";
 import { RecoveryChart, SleepDurationChart, SleepScheduleChart, SleepStageLegend } from "../HealthCharts";
@@ -146,7 +146,7 @@ function SleepHistory({ daily, loading, error, allTimeData, competitions }: {
   // hard days and end-of-day form are shifted one night forward.
   const heavy = useMemo(() => {
     const m = new Map<string, HeavyKind>();
-    heavyDays(allTimeData?.activities ?? [], (competitions ?? []).map((c) => c.date))
+    heavyDays(allTimeData?.activities ?? [], raceDates(allTimeData?.race_days, competitions))
       .forEach((kind, date) => m.set(shiftDate(date, 1), kind));
     return m;
   }, [allTimeData, competitions]);

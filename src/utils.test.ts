@@ -4,7 +4,7 @@ import {
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
   zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
-  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown, monthlyVsLastYear, classifyRun, gearKmByType,
+  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown, monthlyVsLastYear, classifyRun, gearKmByType, raceDates,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -423,5 +423,14 @@ describe("gearKmByType", () => {
       Boston: { easy: 0, long: 0, intervals: 11.5, trail: 0, race: 0 },
       "Fuji trail": { easy: 0, long: 0, intervals: 0, trail: 0, race: 30 },
     });
+  });
+});
+
+describe("raceDates", () => {
+  it("merges public past race days with signed-in competitions, deduplicated", () => {
+    expect(raceDates([{ date: "2026-11-08" }, { date: "2026-09-19" }], null)).toEqual(["2026-09-19", "2026-11-08"]);
+    expect(raceDates([{ date: "2026-11-08" }], [{ date: "2026-11-08" }, { date: "2026-12-13" }]))
+      .toEqual(["2026-11-08", "2026-12-13"]);
+    expect(raceDates(undefined, undefined)).toEqual([]);
   });
 });

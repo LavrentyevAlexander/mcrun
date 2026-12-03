@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Competition, StatsResponse } from "../../types";
 import Skeleton from "../Skeleton";
-import { gearForecast, gearKmByType, RUN_TYPES, type RunType } from "../../utils";
+import { gearForecast, gearKmByType, raceDates, RUN_TYPES, type RunType } from "../../utils";
 import { NAV_LOGO } from "../../constants";
 
 function fmtForecastDate(iso: string): string {
@@ -16,7 +16,7 @@ interface GearTabProps {
   gearError: string;
   onSaveGearEdit: (id: number, name: string, limit_km: string, image_url: string) => Promise<void>;
   onAddGear: (name: string, limit_km: string, image_url: string) => Promise<void>;
-  /** Race dates mark runs as "race"; null when signed out (names still count). */
+  /** Signed-in competitions; past race dates also come publicly via allTimeData.race_days. */
   competitions: Competition[] | null;
 }
 
@@ -27,7 +27,7 @@ const TYPE_LABEL: Record<RunType, string> = {
 
 /** Each shoe used in the last TYPE_DAYS days: km per workout type as a stacked bar + text. */
 function GearByType({ allTimeData, competitions }: { allTimeData: StatsResponse; competitions: Competition[] | null }) {
-  const byShoe = gearKmByType(allTimeData.activities, (competitions ?? []).map((c) => c.date), new Date(), TYPE_DAYS);
+  const byShoe = gearKmByType(allTimeData.activities, raceDates(allTimeData.race_days, competitions), new Date(), TYPE_DAYS);
   const rows = [...byShoe.entries()]
     .map(([name, km]) => ({ name, km, total: RUN_TYPES.reduce((s, t) => s + km[t], 0) }))
     .filter((r) => r.total > 0)

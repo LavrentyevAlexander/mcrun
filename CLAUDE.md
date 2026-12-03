@@ -99,7 +99,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - Tabs: `home`, `runs`, `yearly`, `gear`, `health`, `calendar`, `competitions`, `goals`, `records`, `utmb`. Adding a tab requires updating `TAB_META`, the `Tab` type, `VALID_TABS`, and optionally `NAV_TABS`.
 - All-time data (gear + yearly chart) is fetched once on mount via `fetchAllTime()` and stored in `allTimeData`. Runs tab has its own date-filtered fetch.
 - Error messages go through `friendlyError()` before being shown to the user. Each tab has its own `*Error` state — never reuse another tab's error setter.
-- Auth-only tabs (`competitions`, `goals`, `health`, `utmb`) live behind the profile menu, not `NAV_TABS`, and the tab body shows a sign-in prompt when `googleCredential` is unset. `goals`' GET is public (only writes need auth); `competitions`, `health` and `utmb` require auth on the GET itself too, so `App.tsx` only fetches them once a credential exists (on mount and in `handleGoogleSuccess`).
+- Auth-only tabs (`competitions`, `goals`, `health`, `utmb`) live behind the profile menu, not `NAV_TABS`, and the tab body shows a sign-in prompt when `googleCredential` is unset. `goals`' GET is public (only writes need auth); `competitions`, `health` and `utmb` require auth on the GET itself too. The one public slice of `competitions` is `race_days` in `/api/stats`: **past** races, date + name only (names already appear as activity names). Results, places, location and future races stay behind auth — don't widen it, so `App.tsx` only fetches them once a credential exists (on mount and in `handleGoogleSuccess`).
 - The stored Google credential is purged on mount when `isTokenExpired()` — reactive 401s via `handle401()` are the fallback.
 - `handleGoogleSuccess` must clear `addError` and `syncError` so stale messages disappear on re-login.
 
@@ -123,7 +123,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 
 ## Workout types (Health + Gear)
 
-`src/utils.ts` holds one set of rules: `runFlags` (race = competition date or race-like name; long = ≥18 km or ≥100 min; intervals = interval/tempo-like name; trail = >25 m climb per km or a shoe with "trail" in its name). `heavyDays` (Health hard-day markers: race > long > intervals) and `classifyRun` (Gear: race > trail > long > intervals > easy) both build on it — change thresholds or names there, not in the tabs. Gear tab: `gearKmByType` = km per type per shoe over the last 90 days. Competition dates are only available signed in; signed out, races are recognised by name alone.
+`src/utils.ts` holds one set of rules: `runFlags` (race = competition date or race-like name; long = ≥18 km or ≥100 min; intervals = interval/tempo-like name; trail = >25 m climb per km or a shoe with "trail" in its name). `heavyDays` (Health hard-day markers: race > long > intervals) and `classifyRun` (Gear: race > trail > long > intervals > easy) both build on it — change thresholds or names there, not in the tabs. Gear tab: `gearKmByType` = km per type per shoe over the last 90 days. Race dates come from `raceDates`: past competitions (date + name only) in the public `/api/stats` `race_days`, plus the signed-in `competitions` list (which adds future races).
 
 ## Garmin calendar (plan vs. actual)
 

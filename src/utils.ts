@@ -465,6 +465,14 @@ export function heavyDays(activities: RunLike[], competitionDates: string[] = []
 
 export const RUN_TYPES: RunType[] = ["easy", "long", "intervals", "trail", "race"];
 
+/** Race dates from the public stats payload, plus signed-in competitions (which add future races). */
+export function raceDates(
+  publicRaceDays: { date: string }[] | undefined,
+  competitions: { date: string }[] | null | undefined,
+): string[] {
+  return [...new Set([...(publicRaceDays ?? []), ...(competitions ?? [])].map((r) => r.date.slice(0, 10)))].sort();
+}
+
 /** km per workout type for each shoe over the last `days` days (today included). */
 export function gearKmByType(
   activities: (RunLike & { gear: string })[],

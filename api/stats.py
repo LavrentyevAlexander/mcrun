@@ -49,12 +49,26 @@ class handler(BaseHTTPRequestHandler):
                         "SELECT MAX(synced_at) AS synced, MAX(streams_fetched_at) AS streams FROM activities"
                     )
                     latest = cur.fetchone()
+                    # Past race days for public run classification (Gear "race").
+                    # Date + name only: results, places and location stay behind
+                    # auth in /api/competitions, and so do future races (where the
+                    # user will be on a given day). Past race names already appear
+                    # here as activity names.
+                    cur.execute(
+                        """
+                        SELECT date::text, competition AS name FROM competitions
+                        WHERE date <= (NOW() AT TIME ZONE 'Europe/Podgorica')::date
+                        ORDER BY date
+                        """
+                    )
+                    race_days = cur.fetchall()
                     zones_row = None
                     if with_hr:
                         cur.execute("SELECT hr_zones, lt_hr, synced_at FROM garmin_metrics WHERE id = 1")
                         zones_row = cur.fetchone()
                     garmin_synced = zones_row["synced_at"] if zones_row else None
-                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}:{garmin_synced}"
+                    races_key = f"{len(race_days)}:{race_days[-1]['date'] if race_days else ''}"
+                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}:{garmin_synced}:{races_key}"
                     etag = '"' + hashlib.md5(etag_src.encode()).hexdigest() + '"'
                     if self.headers.get("If-None-Match") == etag:
                         self.send_response(304)
@@ -164,7 +178,11 @@ class handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
-            body = {"activities": activities, "gear_summary": gear_summary}
+            body = {
+                "activities": activities,
+                "gear_summary": gear_summary,
+                "race_days": [{"date": r["date"], "name": r["name"]} for r in race_days],
+            }
             if with_hr:
                 body["hr_zones"] = resolve_zones(
                     zones_row["hr_zones"] if zones_row else None,
