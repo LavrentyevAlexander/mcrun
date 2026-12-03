@@ -13,6 +13,7 @@ All API routes live in `api/`. Vercel maps each file to `/api/<filename>`. There
 Shared utilities are in `api/_db.py`:
 - `get_conn()` — psycopg2 connection from `POSTGRES_URL_NON_POOLING` (falls back to `POSTGRES_URL`)
 - `verify_token(headers)` — validates Google ID token and checks `ALLOWED_EMAIL`; raises `PermissionError` on failure
+- `verify_read_token(headers)` — for read-only GETs: accepts the static `READONLY_TOKEN` env var as `Bearer <token>`, else falls back to `verify_token`. Used by `GET /api/garmin_metrics` and the `/api/stats` CSV export (stats JSON is public anyway). **Never use it on a write** — writes must call `verify_token`, so the read-only token can't modify anything.
 - `read_json_body(handler)` — parses the request body; raises `BadRequest` (→ HTTP 400) on malformed JSON
 - `send_json(handler, status, data)` — writes JSON response
 - `send_error(handler, exc)` — logs the real exception server-side, returns a non-leaking message (use in the catch-all `except Exception`)
@@ -52,6 +53,8 @@ The frontend stores the Google credential JWT in `localStorage` and sends it as 
 | `api/competitions.py`    | Competition CRUD. Requires auth.                                 |
 | `api/sync_strava.py`     | Incremental Strava sync + CTL fitness recompute. Requires auth.  |
 | `api/sync_garmin.py`     | Garmin records + health metrics sync. Requires auth.             |
+| `api/_health.py`         | Per-night sleep / HRV / resting-HR sync into `daily_health`, used by `sync_garmin.py`. Not a deployed endpoint. |
+| `api/garmin_metrics.py`  | GET today's Garmin snapshot (`garmin_metrics`), or with `?days=N` (≤730) `{daily: [...]}` from `daily_health`, oldest first. Auth: Google or `READONLY_TOKEN`. |
 | `api/_calendar.py`       | Planned-workout (Garmin calendar) parse + upsert/prune, used by `sync_garmin.py`. Not a deployed endpoint. |
 | `api/garmin_calendar.py` | GET `{planned, actual}` for a date range — Garmin plan + Strava runs, for plan vs. actual. |
 | `api/utmb.py`            | GET: UTMB Index history + synced races. POST: manual sync trigger (calls `_utmb.sync_utmb`). Requires auth. |
@@ -70,6 +73,11 @@ activities    id, strava_id, date, name, distance_km, elapsed_sec, moving_sec,
 personal_records  label, distance_m, time_sec, date, garmin_activity_id, activity_name
 competitions  id, competition, date, distance, time, rank, link, created_at
 sync_log      source, status, records_synced, error_detail, started_at, finished_at
+garmin_metrics  id = 1 (single row, overwritten each sync: today's snapshot), hr_zones JSONB, lt_hr, …
+daily_health  date (PK, wake-up date, Europe/Podgorica), sleep_score, sleep_sec, deep_sec,
+              light_sec, rem_sec, awake_sec, sleep_start, sleep_end (local wall time),
+              hrv_avg, hrv_status, resting_hr, avg_sleep_stress, respiration_avg,
+              body_battery_charged, training_readiness, synced_at
 utmb_index_history  date (unique), general_index, index_20k/50k/100k/100m, nationality, age_group, synced_at
 utmb_races    utmb_uri (unique), date, event_name, race_name, distance_km, elevation_m,
               time, pi_category, rank, rank_gender, total_ranked, is_dnf, country
@@ -104,6 +112,17 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - Plan status (`done` / `missed` / `planned`) is derived on the client (`planStatus` in `src/utils.ts`) by matching planned *runs* to Strava runs on the same date. Non-running workouts are `untracked` — Strava sync only stores runs.
 - Dates use `Europe/Podgorica` (`tzdata` in requirements), not UTC.
 - Workout sport comes from the Garmin calendar item (`sportTypeKey` / `sportType` / `activityType` / `workoutType`, normalised by `_calendar.normalize_sport`, mirrored by `normalizeSport` in `src/utils.ts`). The workout name is only a fallback when Garmin reports no sport.
+
+## Garmin sleep & recovery history (`daily_health`)
+
+Order inside `sync_garmin()`: personal records → today's snapshot (`garmin_metrics`) → HR zones → planned workouts → `_health.sync_health()`. Each block after records is best-effort and logs its own failure.
+
+- One row per night, keyed by the **wake-up date** in Europe/Podgorica (`_calendar.local_today()`).
+- Every run re-fetches the last 3 nights (`RECENT_NIGHTS`) — Garmin fills sleep score / HRV / readiness in late. Upsert uses `COALESCE(new, stored)`, so a field missing from a later fetch keeps its value.
+- Then backfills nights **missing from the table**, newest → oldest, up to 365 days back, capped at 10 nights and ~8 s per run.
+- One `get_sleep_data` call per night (it already carries `avgOvernightHrv`, `hrvStatus`, `restingHeartRate`, `bodyBatteryChange`); `get_hrv_data` / `get_rhr_day` only when those are missing; `get_training_readiness` (morning `AFTER_WAKEUP_RESET` score) for recent nights only.
+- A 429 stops the run and arms the existing `ban_until` circuit breaker (`_set_ban_until`). A non-429 4xx stores an empty row so the backfill moves on; other errors leave the night unstored → retried next run. Nights with no data (watch not worn) are stored empty for the same reason.
+- Health tab (`HealthTab.tsx` + `src/components/HealthCharts.tsx`) requests `?days=393` (365 + 28 for the HRV norm). Hard days (`heavyDays` in `src/utils.ts`: competition dates / race names, ≥18 km or ≥100 min, interval-like names) and form (TSB from `trainingLoadSeries`) are shifted one night forward — a night follows the previous day's training. HRV, resting HR and form are separate panels on one x-axis, not a dual y-axis.
 
 ## UTMB sync notes
 

@@ -12,6 +12,9 @@ import psycopg2.extras
 POSTGRES_URL = os.environ.get("POSTGRES_URL_NON_POOLING") or os.environ.get("POSTGRES_URL")
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID")
 ALLOWED_EMAIL = os.environ.get("ALLOWED_EMAIL")
+# Static bearer token for read-only consumers (scripts, other agents) — accepted by
+# verify_read_token() on GET endpoints only, never by verify_token() on writes.
+READONLY_TOKEN = os.environ.get("READONLY_TOKEN")
 
 log = logging.getLogger("mcrun")
 
@@ -54,6 +57,18 @@ def verify_token(headers):
 
     if ALLOWED_EMAIL and idinfo.get("email") != ALLOWED_EMAIL:
         raise PermissionError("Forbidden")
+
+
+def verify_read_token(headers):
+    """Auth for read-only GETs: the READONLY_TOKEN, or a Google ID token like verify_token()."""
+    import hmac
+
+    auth = headers.get("Authorization", "")
+    if READONLY_TOKEN and auth.startswith("Bearer ") and hmac.compare_digest(
+        auth[7:].encode(), READONLY_TOKEN.encode()
+    ):
+        return
+    verify_token(headers)
 
 
 def send_json(handler, status, data, extra_headers: dict | None = None):

@@ -300,3 +300,83 @@ export function zonesWithBounds<Z extends { max: number }>(zones: Z[], bounds: n
   if (!bounds || bounds.length !== zones.length - 1) return zones;
   return zones.map((z, i) => ({ ...z, max: i < bounds.length ? bounds[i] : Infinity }));
 }
+
+// ── Sleep & recovery history (Health tab) ───────────────────────────────
+
+/** Mean of the last `window` non-null values up to and including each index (null until `minCount`). */
+export function rollingMean(values: (number | null)[], window: number, minCount = 3): (number | null)[] {
+  return values.map((_, i) => {
+    const xs = values.slice(Math.max(0, i - window + 1), i + 1).filter((v): v is number => v !== null);
+    return xs.length >= minCount ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  });
+}
+
+/** Personal norm band: mean ± 1 SD of the previous `window` nights (excluding the night itself). */
+export function baselineBand(
+  values: (number | null)[], window = 28, minCount = 7,
+): ({ lo: number; hi: number; mean: number } | null)[] {
+  return values.map((_, i) => {
+    const xs = values.slice(Math.max(0, i - window), i).filter((v): v is number => v !== null);
+    if (xs.length < minCount) return null;
+    const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length);
+    return { lo: mean - sd, hi: mean + sd, mean };
+  });
+}
+
+export const SHORT_NIGHT_SEC = 7 * 3600;
+
+export interface SleepSummary { nights: number; avgSleepSec: number | null; avgHrv: number | null; shortNights: number }
+
+/** Averages over nights whose wake-up date is within the last `days` days (today included). */
+export function sleepSummary(
+  rows: { date: string; sleep_sec: number | null; hrv_avg: number | null }[], today: Date, days: number,
+): SleepSummary {
+  const from = localDateStr(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1)));
+  const to = localDateStr(today);
+  const inRange = rows.filter((r) => r.date >= from && r.date <= to);
+  const sleeps = inRange.map((r) => r.sleep_sec).filter((v): v is number => !!v);
+  const hrvs = inRange.map((r) => r.hrv_avg).filter((v): v is number => v !== null);
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  return {
+    nights: sleeps.length,
+    avgSleepSec: avg(sleeps),
+    avgHrv: avg(hrvs),
+    shortNights: sleeps.filter((s) => s < SHORT_NIGHT_SEC).length,
+  };
+}
+
+/** Minutes after 18:00 for a local "YYYY-MM-DDTHH:MM" — keeps bedtimes around midnight on one continuous axis. */
+export function clockMinutesFrom18(ts: string | null): number | null {
+  const m = ts?.match(/T(\d{2}):(\d{2})/);
+  if (!m) return null;
+  return (Number(m[1]) * 60 + Number(m[2]) - 18 * 60 + 1440) % 1440;
+}
+
+export type HeavyKind = "race" | "long" | "intervals";
+
+export const LONG_RUN_KM = 18;
+export const LONG_RUN_SEC = 100 * 60;
+const INTERVAL_RE = /interval|интервал|\d+\s*[x×х]\s*\d|fartlek|фартлек|tempo|темпов|repeats|повтор|threshold|порог/i;
+const RACE_RE = /\brace\b|забег|старт|marathon|марафон|ultra|trail race|parkrun|competition/i;
+
+/** Hard training days: races (competition dates or race-like names), long runs and interval sessions. */
+export function heavyDays(
+  activities: { date: string; name: string; km: number; elapsed_sec: number }[],
+  competitionDates: string[] = [],
+): Map<string, HeavyKind> {
+  const out = new Map<string, HeavyKind>();
+  const rank: Record<HeavyKind, number> = { race: 3, long: 2, intervals: 1 };
+  const put = (d: string, k: HeavyKind) => {
+    const cur = out.get(d);
+    if (!cur || rank[k] > rank[cur]) out.set(d, k);
+  };
+  for (const d of competitionDates) put(d.slice(0, 10), "race");
+  for (const a of activities) {
+    const d = a.date.slice(0, 10);
+    if (RACE_RE.test(a.name)) put(d, "race");
+    else if (a.km >= LONG_RUN_KM || a.elapsed_sec >= LONG_RUN_SEC) put(d, "long");
+    else if (INTERVAL_RE.test(a.name)) put(d, "intervals");
+  }
+  return out;
+}

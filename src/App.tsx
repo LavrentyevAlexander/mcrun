@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { googleLogout } from "@react-oauth/google";
 import "./App.css";
-import type { CalendarData, GarminMetrics, GarminRecord, Competition, Goal, GoalStatus, StatsResponse, Tab, UtmbStats } from "./types";
+import type { CalendarData, DailyHealth, GarminMetrics, GarminRecord, Competition, Goal, GoalStatus, StatsResponse, Tab, UtmbStats } from "./types";
 import { localDateStr, friendlyError, defaultDate, isTokenExpired, weekStart } from "./utils";
 
 import HomeTab from "./components/tabs/HomeTab";
 import RecordsTab from "./components/tabs/RecordsTab";
-import HealthTab from "./components/tabs/HealthTab";
+import HealthTab, { HEALTH_HISTORY_DAYS } from "./components/tabs/HealthTab";
 import CalendarTab from "./components/tabs/CalendarTab";
 import YearlyTab from "./components/tabs/YearlyTab";
 import RunsTab from "./components/tabs/RunsTab";
@@ -34,6 +34,11 @@ export default function App() {
 
   // Garmin fitness metrics (home page)
   const [garminMetrics, setGarminMetrics] = useState<GarminMetrics | null>(null);
+
+  // Sleep / recovery history (Health tab charts)
+  const [dailyHealth, setDailyHealth] = useState<DailyHealth[] | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState("");
 
   // UTMB Index
   const [utmbStats, setUtmbStats] = useState<UtmbStats | null>(null);
@@ -160,6 +165,26 @@ export default function App() {
     }
   }
 
+  async function fetchHealthHistory(token?: string | null) {
+    const t = token ?? googleCredential;
+    if (!t) return;
+    setHealthLoading(true);
+    setHealthError("");
+    try {
+      const res = await fetch(`/api/garmin_metrics?days=${HEALTH_HISTORY_DAYS}`, {
+        headers: { Authorization: `Bearer ${t}` },
+      });
+      if (handle401(res)) return;
+      const json = await res.json();
+      if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
+      setDailyHealth(json.daily);
+    } catch (e: unknown) {
+      setHealthError(e instanceof Error ? friendlyError(e.message) : "Unknown error");
+    } finally {
+      setHealthLoading(false);
+    }
+  }
+
   async function fetchUtmbStats(token?: string | null) {
     const t = token ?? googleCredential;
     if (!t) return;
@@ -203,7 +228,7 @@ export default function App() {
       // Refresh data after sync
       fetchAllTime();
       if (source === "strava") { setRunsData(null); }
-      if (source === "garmin") { setRecords(null); fetchGarminMetrics(token); }
+      if (source === "garmin") { setRecords(null); fetchGarminMetrics(token); fetchHealthHistory(token); }
     } catch (e: unknown) {
       setSyncError(e instanceof Error ? friendlyError(e.message) : "Sync failed");
     } finally {
@@ -306,6 +331,7 @@ export default function App() {
     if (token) localStorage.setItem("google_credential", token);
     if (token) fetchGarminMetrics(token);
     if (token) fetchUtmbStats(token);
+    if (token && initializedTabs.current.has("health")) fetchHealthHistory(token);
     if (!competitions && !competitionsLoading) fetchCompetitions(token);
     const pending = pendingSyncRef.current;
     if (token && pending) {
@@ -321,6 +347,7 @@ export default function App() {
     setGoogleCredential(null);
     setCompetitions(null);
     setGarminMetrics(null);
+    setDailyHealth(null);
     setUtmbStats(null);
     localStorage.removeItem("google_credential");
   }
@@ -521,6 +548,11 @@ export default function App() {
     if (tab === "goals") fetchGoals();
     if (tab === "calendar") fetchCalendarEvents();
     if (tab === "competitions" && googleCredential) fetchCompetitions();
+    if (tab === "health" && googleCredential) {
+      fetchHealthHistory();
+      // Race dates mark hard days on the recovery chart.
+      if (!competitions && !competitionsLoading) fetchCompetitions();
+    }
   }
 
   function goTab(tab: Tab) {
@@ -593,6 +625,11 @@ export default function App() {
           {activeTab === "health" && (
             <HealthTab
               garminMetrics={garminMetrics}
+              dailyHealth={dailyHealth}
+              healthLoading={healthLoading}
+              healthError={healthError}
+              allTimeData={allTimeData}
+              competitions={competitions}
               googleCredential={googleCredential}
               onGoogleSuccess={handleGoogleSuccess}
             />

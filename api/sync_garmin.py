@@ -683,8 +683,23 @@ def sync_garmin() -> dict:
         except Exception as e:
             logging.warning("Planned workouts sync failed: %s", e)
 
-        logging.info("Sync complete: %d records, %d planned activities", len(records), planned_synced)
-        return {"synced": len(records), "planned_synced": planned_synced}
+        # ── Sleep / HRV / resting-HR history (Health tab charts) ─────
+        health = None
+        try:
+            from _calendar import local_today
+            from _health import sync_health
+            with get_conn() as conn:
+                health = sync_health(conn, client, local_today())
+            if health["rate_limited"]:
+                # Same circuit breaker as a 429 on login: skip Garmin for the next runs.
+                with get_conn() as conn:
+                    _set_ban_until(conn)
+        except Exception as e:
+            logging.warning("Daily health sync failed: %s", e)
+
+        logging.info("Sync complete: %d records, %d planned activities, health %s",
+                     len(records), planned_synced, health)
+        return {"synced": len(records), "planned_synced": planned_synced, "health": health}
 
     except Exception as e:
         try:

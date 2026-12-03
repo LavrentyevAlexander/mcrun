@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 import psycopg2.extras
 
-from _db import get_conn, send_error, send_json, verify_token
+from _db import get_conn, send_error, send_json, verify_read_token
 from _zones import resolve_zones
 
 
@@ -34,10 +34,10 @@ class handler(BaseHTTPRequestHandler):
             # the all-time payload small.
             with_hr = query.get("hr", ["0"])[0] == "1"
 
-            # CSV export requires auth
+            # CSV export requires auth (Google sign-in or the read-only token)
             if fmt == "csv":
                 try:
-                    verify_token(self.headers)
+                    verify_read_token(self.headers)
                 except PermissionError as e:
                     return send_json(self, 401, {"error": str(e)})
 

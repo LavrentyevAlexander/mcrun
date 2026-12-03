@@ -1,7 +1,12 @@
 import { GoogleLogin } from "@react-oauth/google";
-import type { GarminMetrics } from "../../types";
-import React from "react";
-import { googleBtnTheme } from "../../utils";
+import type { Competition, DailyHealth, GarminMetrics, StatsResponse } from "../../types";
+import React, { useMemo, useState } from "react";
+import {
+  baselineBand, googleBtnTheme, heavyDays, localDateStr, sleepSummary, trainingLoadSeries,
+  type HeavyKind, type LoadPoint, type SleepSummary,
+} from "../../utils";
+import { RecoveryChart, SleepDurationChart, SleepScheduleChart, SleepStageLegend } from "../HealthCharts";
+import Skeleton from "../Skeleton";
 
 function trainingStatusStyle(status: string | null): React.CSSProperties {
   const s = (status ?? "").toLowerCase();
@@ -79,13 +84,148 @@ function enduranceStyle(label: string | null): React.CSSProperties {
   return { background: "var(--stat-warn-bg)", color: "var(--stat-warn-fg)" };
 }
 
+const RANGES = [30, 90, 365] as const;
+// Nights before the visible range that feed the HRV norm (28-night window).
+const BASELINE_NIGHTS = 28;
+/** Nights requested from the API: the longest range plus the norm's look-back. */
+export const HEALTH_HISTORY_DAYS = RANGES[RANGES.length - 1] + BASELINE_NIGHTS;
+
+const fmtSleep = (sec: number | null) =>
+  sec === null ? "—" : `${Math.floor(sec / 3600)}h ${String(Math.round((sec % 3600) / 60)).padStart(2, "0")}m`;
+
+const shiftDate = (iso: string, days: number) => {
+  const d = new Date(iso + "T00:00:00");
+  d.setDate(d.getDate() + days);
+  return localDateStr(d);
+};
+
+function SummaryCard({ title, s }: { title: string; s: SleepSummary }) {
+  return (
+    <div className="metric-card">
+      <span className="metric-label">{title}</span>
+      <span className="metric-value">{fmtSleep(s.avgSleepSec)}</span>
+      <span className="metric-sub">avg sleep · {s.nights} nights</span>
+      <span className="metric-sub">HRV <b>{s.avgHrv !== null ? Math.round(s.avgHrv) : "—"}</b> ms avg</span>
+      <span className="metric-sub">
+        <b>{s.shortNights}</b> {s.shortNights === 1 ? "night" : "nights"} under 7h
+      </span>
+    </div>
+  );
+}
+
+function SleepHistory({ daily, loading, error, allTimeData, competitions }: {
+  daily: DailyHealth[] | null;
+  loading: boolean;
+  error: string;
+  allTimeData: StatsResponse | null;
+  competitions: Competition[] | null;
+}) {
+  const [range, setRange] = useState<(typeof RANGES)[number]>(30);
+  const today = useMemo(() => new Date(), []);
+
+  // Every calendar night in the window (gaps become empty nights so the x-axis is true time).
+  const allNights = useMemo(() => {
+    if (!daily?.length) return [];
+    const byDate = new Map(daily.map((d) => [d.date, d]));
+    const out: DailyHealth[] = [];
+    for (let i = HEALTH_HISTORY_DAYS - 1; i >= 0; i--) {
+      const date = localDateStr(new Date(today.getFullYear(), today.getMonth(), today.getDate() - i));
+      out.push(byDate.get(date) ?? {
+        date, sleep_score: null, sleep_sec: null, deep_sec: null, light_sec: null, rem_sec: null,
+        awake_sec: null, sleep_start: null, sleep_end: null, hrv_avg: null, hrv_status: null,
+        resting_hr: null, avg_sleep_stress: null, respiration_avg: null, body_battery_charged: null,
+        training_readiness: null,
+      });
+    }
+    return out;
+  }, [daily, today]);
+
+  const band = useMemo(() => baselineBand(allNights.map((d) => d.hrv_avg), BASELINE_NIGHTS), [allNights]);
+
+  // A night is labelled by its wake-up date, so it follows the previous day's training:
+  // hard days and end-of-day form are shifted one night forward.
+  const heavy = useMemo(() => {
+    const m = new Map<string, HeavyKind>();
+    heavyDays(allTimeData?.activities ?? [], (competitions ?? []).map((c) => c.date))
+      .forEach((kind, date) => m.set(shiftDate(date, 1), kind));
+    return m;
+  }, [allTimeData, competitions]);
+  const load = useMemo(() => {
+    const m = new Map<string, LoadPoint>();
+    if (allTimeData) {
+      for (const p of trainingLoadSeries(allTimeData.activities, today, HEALTH_HISTORY_DAYS + 1)) {
+        m.set(shiftDate(p.date, 1), p);
+      }
+    }
+    return m;
+  }, [allTimeData, today]);
+
+  if (loading && !daily) return <Skeleton variant="lines" rows={6} />;
+  if (error) return <p className="error">{error}</p>;
+  if (!daily) return null;
+  if (!daily.length) {
+    return <p className="health-empty">No sleep history yet — it fills in over the next Garmin syncs (about 10 nights per sync).</p>;
+  }
+
+  const nights = allNights.slice(-range);
+  const nightBand = band.slice(-range);
+  const week = sleepSummary(daily, today, 7);
+  const month = sleepSummary(daily, today, 30);
+  const prevMonth = sleepSummary(daily, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30), 30);
+
+  return (
+    <>
+      <div className="health-summary">
+        <SummaryCard title="Last 7 nights" s={week} />
+        <SummaryCard title="Last 30 nights" s={month} />
+        {prevMonth.nights > 0 && <SummaryCard title="30 nights before" s={prevMonth} />}
+      </div>
+
+      <div className="health-history-head">
+        <h3>Sleep &amp; recovery</h3>
+        <div className="view-toggle">
+          {RANGES.map((r) => (
+            <button key={r} className={range === r ? "active" : ""} onClick={() => setRange(r)}>
+              {r === 365 ? "Year" : `${r} nights`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="yearly-chart-wrap">
+        <h4>Sleep duration</h4>
+        <SleepDurationChart nights={nights} />
+        <SleepStageLegend />
+      </div>
+
+      <div className="yearly-chart-wrap">
+        <h4>Sleep score &amp; schedule</h4>
+        <SleepScheduleChart nights={nights} />
+      </div>
+
+      <div className="yearly-chart-wrap">
+        <h4>Recovery vs. training</h4>
+        <RecoveryChart nights={nights} baseline={nightBand} load={load} heavy={heavy} />
+      </div>
+    </>
+  );
+}
+
 interface HealthTabProps {
   garminMetrics: GarminMetrics | null;
+  dailyHealth: DailyHealth[] | null;
+  healthLoading: boolean;
+  healthError: string;
+  allTimeData: StatsResponse | null;
+  competitions: Competition[] | null;
   googleCredential: string | null;
   onGoogleSuccess: (resp: { credential?: string }) => void;
 }
 
-export default function HealthTab({ garminMetrics, googleCredential, onGoogleSuccess }: HealthTabProps) {
+export default function HealthTab({
+  garminMetrics, dailyHealth, healthLoading, healthError, allTimeData, competitions,
+  googleCredential, onGoogleSuccess,
+}: HealthTabProps) {
   if (!googleCredential) {
     return (
       <div style={{ textAlign: "center", padding: "2rem" }}>
@@ -101,6 +241,7 @@ export default function HealthTab({ garminMetrics, googleCredential, onGoogleSuc
   }
 
   return (
+    <>
     <div className="health-tiles">
       {!garminMetrics && <p className="health-empty">No data yet — sync Garmin to populate.</p>}
       {garminMetrics && (<>
@@ -306,5 +447,10 @@ export default function HealthTab({ garminMetrics, googleCredential, onGoogleSuc
         </div>
       </>)}
     </div>
+    <section className="health-history">
+      <SleepHistory daily={dailyHealth} loading={healthLoading} error={healthError}
+        allTimeData={allTimeData} competitions={competitions} />
+    </section>
+    </>
   );
 }

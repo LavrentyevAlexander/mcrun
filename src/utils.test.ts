@@ -4,6 +4,7 @@ import {
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
   zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
+  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -272,5 +273,56 @@ describe("zonesWithBounds", () => {
   it("keeps defaults when bounds are missing or malformed", () => {
     expect(zonesWithBounds(zones, undefined)).toBe(zones);
     expect(zonesWithBounds(zones, [140])).toBe(zones);
+  });
+});
+
+describe("rollingMean", () => {
+  it("averages the trailing window and skips gaps", () => {
+    expect(rollingMean([1, 2, null, 4, 5], 3, 2)).toEqual([null, 1.5, 1.5, 3, 4.5]);
+  });
+});
+
+describe("baselineBand", () => {
+  it("uses only previous nights and needs enough of them", () => {
+    const band = baselineBand([50, 50, 60, 60, 100], 4, 4);
+    expect(band.slice(0, 4)).toEqual([null, null, null, null]);
+    expect(band[4]).toEqual({ lo: 50, hi: 60, mean: 55 }); // the 100 itself doesn't move its own norm
+  });
+});
+
+describe("sleepSummary", () => {
+  const rows = [
+    { date: "2026-11-20", sleep_sec: 30_000, hrv_avg: 70 }, // outside a 7-day window
+    { date: "2026-11-28", sleep_sec: 27_000, hrv_avg: 60 },
+    { date: "2026-12-01", sleep_sec: 21_600, hrv_avg: null },
+    { date: "2026-12-03", sleep_sec: null, hrv_avg: 50 },
+  ];
+  it("counts nights, averages and short nights within the window", () => {
+    expect(sleepSummary(rows, new Date(2026, 11, 3), 7)).toEqual({
+      nights: 2, avgSleepSec: 24_300, avgHrv: 55, shortNights: 1,
+    });
+  });
+});
+
+describe("clockMinutesFrom18", () => {
+  it("puts evening and morning on one axis", () => {
+    expect(clockMinutesFrom18("2026-12-01T23:30")).toBe(330);
+    expect(clockMinutesFrom18("2026-12-02T07:00")).toBe(780);
+    expect(clockMinutesFrom18(null)).toBeNull();
+  });
+});
+
+describe("heavyDays", () => {
+  it("tags races, long runs and intervals, strongest kind wins per day", () => {
+    const m = heavyDays([
+      { date: "2026-11-01", name: "Morning run", km: 8, elapsed_sec: 2700 },
+      { date: "2026-11-02", name: "2x24min", km: 12, elapsed_sec: 4000 },
+      { date: "2026-11-03", name: "Длительная", km: 22, elapsed_sec: 8000 },
+      { date: "2026-11-04", name: "Интервалы 6х800", km: 10, elapsed_sec: 3600 },
+      { date: "2026-11-05", name: "Prokletje Trail", km: 30, elapsed_sec: 15000 },
+    ], ["2026-11-05"]);
+    expect(Object.fromEntries(m)).toEqual({
+      "2026-11-02": "intervals", "2026-11-03": "long", "2026-11-04": "intervals", "2026-11-05": "race",
+    });
   });
 });

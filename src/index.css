@@ -67,6 +67,10 @@
   --chart-label:    #aaa;
   --chart-value:    #555;
   --chart-compare:  #1565c0;      /* comparison series (last year) */
+  --sleep-deep:  #6250d6;
+  --sleep-rem:   #d55181;
+  --sleep-light: #2a78d6;
+  --sleep-awake: #b87a00;
 
   /* Skeleton shimmer */
   --skeleton-1: #f0f0f0;
@@ -143,6 +147,10 @@
   --chart-label:    #7c766e;
   --chart-value:    #a7a19a;
   --chart-compare:  #3b8fd9;
+  --sleep-deep:  #9085e9;
+  --sleep-rem:   #d55181;
+  --sleep-light: #3987e5;
+  --sleep-awake: #c98500;
 
   --skeleton-1: #23262c;
   --skeleton-2: #2e323a;

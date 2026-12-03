@@ -1694,3 +1694,67 @@ button.goal-check:hover:not(:disabled) {
   font-size: var(--font-sm);
   color: var(--clr-muted);
 }
+
+/* ════════════════════════════════════════
+   Health tab: sleep & recovery history
+   ════════════════════════════════════════ */
+.health-history {
+  margin-top: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.health-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.health-history h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--clr-heading);
+}
+.health-history h4 {
+  margin: 0 0 0.4rem;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--clr-heading);
+  text-align: center;
+}
+.health-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem;
+}
+.health-summary .metric-sub b { color: var(--clr-heading); }
+
+/* Sleep stages — validated categorical set (adjacent CVD ΔE ≥ 13, ≥ 3:1 on surface) */
+.sleep-deep  { fill: var(--sleep-deep);  background: var(--sleep-deep); }
+.sleep-rem   { fill: var(--sleep-rem);   background: var(--sleep-rem); }
+.sleep-light { fill: var(--sleep-light); background: var(--sleep-light); }
+.sleep-awake { fill: var(--sleep-awake); background: var(--sleep-awake); }
+.sleep-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+
+.health-avg-line    { stroke: var(--chart-value); }
+.health-swatch-avg  { background: var(--chart-value); }
+.health-score-line  { stroke: var(--chart-compare); }
+.health-score-dot   { fill: var(--chart-compare); stroke: var(--clr-bg); stroke-width: 1.5; }
+.health-window      { fill: var(--chart-compare); opacity: 0.75; }
+.health-hrv-line    { stroke: var(--chart-compare); }
+.health-hrv-band    { fill: var(--chart-compare); opacity: 0.14; }
+.health-hrv-dot     { fill: var(--chart-compare); stroke: var(--clr-bg); stroke-width: 1.5; }
+.health-hrv-dot--out { fill: var(--clr-bg); stroke: var(--chart-compare); stroke-width: 2; }
+.health-swatch-hrv  { background: var(--chart-compare); }
+.health-swatch-band { background: var(--chart-compare); opacity: 0.25; }
+.health-rhr-line    { stroke: var(--chart-bar); }
+.health-swatch-rhr  { background: var(--chart-bar); }
+.health-heavy-line  { stroke: var(--chart-axis); }

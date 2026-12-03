@@ -67,6 +67,27 @@ export interface GarminMetrics {
   synced_at: string | null;
 }
 
+/** One night from GET /api/garmin_metrics?days=N; `date` is the wake-up date. */
+export interface DailyHealth {
+  date: string;
+  sleep_score: number | null;
+  sleep_sec: number | null;
+  deep_sec: number | null;
+  light_sec: number | null;
+  rem_sec: number | null;
+  awake_sec: number | null;
+  /** Local wall-clock "YYYY-MM-DDTHH:MM". */
+  sleep_start: string | null;
+  sleep_end: string | null;
+  hrv_avg: number | null;
+  hrv_status: string | null;
+  resting_hr: number | null;
+  avg_sleep_stress: number | null;
+  respiration_avg: number | null;
+  body_battery_charged: number | null;
+  training_readiness: number | null;
+}
+
 export interface HrZonesInfo {
   /** garmin = user's zones from Garmin; lthr = derived from lactate threshold; default = built-in */
   source: "garmin" | "lthr" | "default";

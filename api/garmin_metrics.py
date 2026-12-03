@@ -3,19 +3,61 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
 
 import psycopg2.extras
 
-from _db import get_conn, send_error, send_json, verify_token
+from _db import get_conn, send_error, send_json, verify_read_token
+
+
+MAX_DAYS = 730
+
+_DAILY_COLS = (
+    "sleep_score", "sleep_sec", "deep_sec", "light_sec", "rem_sec", "awake_sec",
+    "hrv_avg", "hrv_status", "resting_hr", "avg_sleep_stress", "respiration_avg",
+    "body_battery_charged", "training_readiness",
+)
+
+
+def daily_health(days: int) -> list[dict]:
+    """Nights whose wake-up date falls in the last `days` days, oldest first."""
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                f"""
+                SELECT date::text, {", ".join(_DAILY_COLS)},
+                       to_char(sleep_start, 'YYYY-MM-DD"T"HH24:MI') AS sleep_start,
+                       to_char(sleep_end, 'YYYY-MM-DD"T"HH24:MI') AS sleep_end
+                FROM daily_health
+                WHERE date > (NOW() AT TIME ZONE 'Europe/Podgorica')::date - %s
+                ORDER BY date
+                """,
+                (days,),
+            )
+            rows = cur.fetchall()
+    for r in rows:
+        for k in ("hrv_avg", "avg_sleep_stress", "respiration_avg"):
+            if r[k] is not None:
+                r[k] = round(float(r[k]), 1)
+    return rows
 
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             try:
-                verify_token(self.headers)
+                verify_read_token(self.headers)
             except PermissionError as e:
                 return send_json(self, 401, {"error": str(e)})
+
+            # ?days=N → per-night history from daily_health instead of today's snapshot.
+            days = parse_qs(urlparse(self.path).query).get("days", [None])[0]
+            if days is not None:
+                try:
+                    days = int(days)
+                except ValueError:
+                    return send_json(self, 400, {"error": "'days' must be an integer"})
+                return send_json(self, 200, {"daily": daily_health(max(1, min(days, MAX_DAYS)))})
 
             with get_conn() as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
