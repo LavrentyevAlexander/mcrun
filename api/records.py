@@ -66,7 +66,7 @@ class handler(BaseHTTPRequestHandler):
         try:
             # ?progression=1 → {"records": [...], "progression": [...]}; plain GET keeps the list shape.
             with_progression = parse_qs(urlparse(self.path).query).get("progression", ["0"])[0] == "1"
-            with get_conn() as conn:
+            with get_conn(readonly=True) as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute(
                         """

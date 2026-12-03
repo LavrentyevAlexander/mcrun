@@ -45,3 +45,24 @@ def test_read_json_body_rejects_bad_content_length():
     h.headers["Content-Length"] = "abc"
     with pytest.raises(BadRequest):
         read_json_body(h)
+
+
+def test_get_conn_readonly_uses_pooled_url_and_read_only_session(monkeypatch):
+    import _db
+    calls = []
+
+    class FakeConn:
+        def __init__(self, url):
+            self.url, self.session = url, None
+
+        def set_session(self, **kw):
+            self.session = kw
+
+    monkeypatch.setattr(_db, "POSTGRES_URL", "postgres://direct")
+    monkeypatch.setattr(_db, "POSTGRES_URL_POOLED", "postgres://pooler")
+    monkeypatch.setattr(_db.psycopg2, "connect", lambda url: calls.append(url) or FakeConn(url))
+
+    ro = _db.get_conn(readonly=True)
+    rw = _db.get_conn()
+    assert (ro.url, ro.session) == ("postgres://pooler", {"readonly": True})
+    assert (rw.url, rw.session) == ("postgres://direct", None)

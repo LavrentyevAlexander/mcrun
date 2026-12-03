@@ -41,7 +41,7 @@ class handler(BaseHTTPRequestHandler):
                 except PermissionError as e:
                     return send_json(self, 401, {"error": str(e)})
 
-            with get_conn() as conn:
+            with get_conn(readonly=True) as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     # Compute ETag from the latest sync / stream-analysis timestamps so
                     # the response is considered fresh until either changes.

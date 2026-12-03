@@ -12,7 +12,7 @@ from _db import get_conn, send_error, send_json
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
-            with get_conn() as conn:
+            with get_conn(readonly=True) as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute(
                         """

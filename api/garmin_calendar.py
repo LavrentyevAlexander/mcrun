@@ -29,7 +29,7 @@ class handler(BaseHTTPRequestHandler):
                 start = date(year, month, 1).isoformat()
                 end = date(year, month, last_day).isoformat()
 
-            with get_conn() as conn:
+            with get_conn(readonly=True) as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute(
                         """

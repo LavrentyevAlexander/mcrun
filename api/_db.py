@@ -9,7 +9,10 @@ sys.path.insert(0, os.path.dirname(__file__))
 import psycopg2
 import psycopg2.extras
 
+# Direct connection: syncs, writes and migrations.
 POSTGRES_URL = os.environ.get("POSTGRES_URL_NON_POOLING") or os.environ.get("POSTGRES_URL")
+# Neon's pgbouncer pooler (transaction mode): read-only endpoints.
+POSTGRES_URL_POOLED = os.environ.get("POSTGRES_URL") or os.environ.get("POSTGRES_URL_NON_POOLING")
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID")
 ALLOWED_EMAIL = os.environ.get("ALLOWED_EMAIL")
 # Static bearer token for read-only consumers (scripts, other agents) — accepted by
@@ -23,10 +26,17 @@ class BadRequest(Exception):
     """Raised for malformed client input — maps to HTTP 400."""
 
 
-def get_conn():
-    if not POSTGRES_URL:
+def get_conn(readonly: bool = False):
+    """readonly=True: pooled URL and READ ONLY transactions (psycopg2 sends
+    BEGIN READ ONLY per transaction, which is safe behind pgbouncer's
+    transaction pooling). Default: direct URL, for anything that writes."""
+    url = POSTGRES_URL_POOLED if readonly else POSTGRES_URL
+    if not url:
         raise RuntimeError("POSTGRES_URL is not set")
-    return psycopg2.connect(POSTGRES_URL)
+    conn = psycopg2.connect(url)
+    if readonly:
+        conn.set_session(readonly=True)
+    return conn
 
 
 def verify_token(headers):

@@ -21,7 +21,7 @@ _DAILY_COLS = (
 
 def daily_health(days: int) -> list[dict]:
     """Nights whose wake-up date falls in the last `days` days, oldest first."""
-    with get_conn() as conn:
+    with get_conn(readonly=True) as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
                 f"""
@@ -59,7 +59,7 @@ class handler(BaseHTTPRequestHandler):
                     return send_json(self, 400, {"error": "'days' must be an integer"})
                 return send_json(self, 200, {"daily": daily_health(max(1, min(days, MAX_DAYS)))})
 
-            with get_conn() as conn:
+            with get_conn(readonly=True) as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute(
                         """
