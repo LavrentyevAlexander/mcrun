@@ -929,6 +929,11 @@ tbody tr:hover {
 .chart-bar--zero  { fill: var(--chart-bar-zero); }
 .chart-bar--partial { fill: var(--chart-bar); opacity: 0.55; }
 .chart-ref        { stroke: var(--chart-value); opacity: 0.6; }
+/* Same month last year, next to this year's bar */
+.chart-bar--prev  { fill: var(--chart-bar); opacity: 0.3; }
+.chart-swatch--prev { background: var(--chart-bar); opacity: 0.3; }
+.chart-delta--up   { fill: var(--stat-good-fg); }
+.chart-delta--down { fill: var(--stat-danger-fg); }
 
 /* Year-to-date cumulative lines: current = brand, last year = blue, older = recessive */
 .cum-line--current  { stroke: var(--chart-bar); }

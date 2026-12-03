@@ -19,13 +19,10 @@ export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }:
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
 
   const yearlyKm: Record<string, number> = {};
-  const monthlyKm: Record<string, number> = {};
   if (allTimeData) {
     for (const a of allTimeData.activities) {
       const year = a.date.slice(0, 4);
-      const ym = a.date.slice(0, 7);
       yearlyKm[year] = (yearlyKm[year] || 0) + a.km;
-      monthlyKm[ym] = (monthlyKm[ym] || 0) + a.km;
     }
   }
   const availableYears = Object.keys(yearlyKm).map(Number).sort((a, b) => b - a);
@@ -73,7 +70,7 @@ export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }:
           </div>
           <div className="yearly-chart-wrap">
             {mileageView === "yearly" && <YearlyChart data={yearlyKm} />}
-            {mileageView === "monthly" && <MonthlyChart data={monthlyKm} year={selectedYear} />}
+            {mileageView === "monthly" && <MonthlyChart rows={allTimeData.activities} year={selectedYear} />}
             {mileageView === "weekly" && <WeeklyChart data={weeklyKm(allTimeData.activities)} />}
             {mileageView === "cumulative" && <CumulativeChart rows={allTimeData.activities} years={availableYears} />}
             {mileageView === "load" && (() => {

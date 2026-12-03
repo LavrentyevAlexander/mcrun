@@ -90,6 +90,45 @@ export function monthToDate(rows: KmRow[], today: Date): { current: PeriodTotals
 }
 
 /** km per week, keyed by the week's Monday. */
+export interface MonthVsLastYear {
+  /** 1–12 */
+  month: number;
+  km: number;
+  /** Same month a year earlier — up to the same day when `partial`. */
+  prevKm: number;
+  /** Current, unfinished month: both values count only up to today's day of month. */
+  partial: boolean;
+  /** Month hasn't started yet (current year only). */
+  future: boolean;
+  /** Change vs. `prevKm` in %, null when there's nothing to compare with. */
+  pct: number | null;
+}
+
+/**
+ * Per-month km for `year` next to the same month of the previous year. For the
+ * month in progress the comparison is to-date: Dec 1–3 this year vs. Dec 1–3
+ * last year, not vs. the whole of last December.
+ */
+export function monthlyVsLastYear(rows: KmRow[], year: number, today: Date): MonthVsLastYear[] {
+  const thisYear = today.getFullYear(), thisMonth = today.getMonth() + 1;
+  const sum = (y: number, m: number, untilDay = 31) => {
+    const prefix = `${y}-${String(m).padStart(2, "0")}-`;
+    return rows
+      .filter((r) => r.date.startsWith(prefix) && Number(r.date.slice(8, 10)) <= untilDay)
+      .reduce((acc, r) => acc + r.km, 0);
+  };
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = i + 1;
+    const future = year > thisYear || (year === thisYear && month > thisMonth);
+    const partial = year === thisYear && month === thisMonth;
+    const until = partial ? today.getDate() : 31;
+    const km = future ? 0 : sum(year, month, until);
+    const prevKm = sum(year - 1, month, until);
+    const pct = !future && prevKm > 0 ? ((km - prevKm) / prevKm) * 100 : null;
+    return { month, km, prevKm, partial, future, pct };
+  });
+}
+
 export function weeklyKm(rows: KmRow[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const r of rows) {

@@ -4,7 +4,7 @@ import {
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
   zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
-  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown,
+  rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown, monthlyVsLastYear,
 } from "./utils";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -332,5 +332,45 @@ describe("planKnown", () => {
     expect(planKnown("2026-12-02", "2026-12-03")).toBe(false);
     expect(planKnown("2026-12-03", "2026-12-03")).toBe(true);
     expect(planKnown("2026-12-10", null)).toBe(false);
+  });
+});
+
+describe("monthlyVsLastYear", () => {
+  const rows = [
+    { date: "2025-10-05", km: 100 }, { date: "2025-10-20", km: 76.8 },  // Oct 2025: 176.8
+    { date: "2026-10-03", km: 198 },                                      // Oct 2026
+    { date: "2025-12-02", km: 10 }, { date: "2025-12-03", km: 5 },        // Dec 1–3 2025: 15
+    { date: "2025-12-04", km: 50 },                                       // after the 3rd — not compared
+    { date: "2026-12-01", km: 12 },                                       // Dec 2026 to date
+    { date: "2026-11-10", km: 30 },                                       // no Nov 2025
+  ];
+  const today = new Date(2026, 11, 3);
+  const res = monthlyVsLastYear(rows, 2026, today);
+
+  it("compares complete months with the whole month a year earlier", () => {
+    const oct = res[9];
+    expect(oct).toMatchObject({ month: 10, km: 198, partial: false, future: false });
+    expect(oct.prevKm).toBeCloseTo(176.8);
+    expect(oct.pct).toBeCloseTo(11.99, 1);
+  });
+
+  it("compares the current month only up to the same day", () => {
+    expect(res[11]).toMatchObject({ month: 12, km: 12, prevKm: 15, partial: true, future: false });
+    expect(res[11].pct).toBeCloseTo(-20);
+  });
+
+  it("has no % without last year's data", () => {
+    expect(res[10]).toMatchObject({ km: 30, prevKm: 0, pct: null });
+  });
+
+  it("treats a past year as fully complete", () => {
+    const dec2025 = monthlyVsLastYear(rows, 2025, today)[11];
+    expect(dec2025).toMatchObject({ km: 65, partial: false, future: false, pct: null });
+  });
+
+  it("marks months not started yet", () => {
+    const res2 = monthlyVsLastYear(rows, 2026, new Date(2026, 9, 15));
+    expect(res2[10]).toMatchObject({ future: true, km: 0, pct: null });
+    expect(res2[9]).toMatchObject({ partial: true, km: 198, prevKm: 100 }); // Oct 1–15 2025
   });
 });
