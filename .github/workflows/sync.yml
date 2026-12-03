@@ -2,7 +2,8 @@ name: Auto Sync
 
 on:
   schedule:
-    - cron: "0 */1 * * *"  # every 1 hour
+    # Off the top of the hour: GitHub drops scheduled runs under load, and :00 is the busiest minute.
+    - cron: "17 * * * *"  # every hour at :17 UTC
   workflow_dispatch:          # allow manual trigger from GitHub Actions UI
 
 jobs:
