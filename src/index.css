@@ -10,6 +10,12 @@
   --clr-brand:      #fc4c02;
   --clr-brand-dk:   #e04400;
   --on-brand:       #fff;          /* text/icon on a brand-filled surface */
+  /* Brand fill behind white text: #fc4c02 gives only 3.4:1 with white, this
+     darker orange gives ~5:1 (WCAG AA for normal text). */
+  --clr-brand-fill:    #cc3d00;
+  --clr-brand-fill-hv: #b33600;
+  /* Brand-coloured text on the page background (active tab, links). */
+  --clr-brand-text:    #cc3d00;
 
   /* Text */
   --clr-heading:    #222;
@@ -76,6 +82,11 @@
   --run-intervals: #1baf7a;
   --run-trail: #eda100;
   --run-race: #e87ba4;
+  --hr-z1: #64b5f6;
+  --hr-z2: #81c784;
+  --hr-z3: #ffb74d;
+  --hr-z4: #ef6c00;
+  --hr-z5: #c62828;
 
   /* Skeleton shimmer */
   --skeleton-1: #f0f0f0;
@@ -102,6 +113,18 @@
 
   --font-sm:  clamp(0.78rem, 1.5vw, 0.875rem);
   --font-base: clamp(0.9rem, 2vw, 1rem);
+
+  /* Type scale — use these instead of one-off rem values. */
+  --fs-2xs: 0.68rem;   /* uppercase micro labels */
+  --fs-xs:  0.75rem;   /* captions, chart labels */
+  --fs-sm:  0.82rem;   /* secondary text */
+  --fs-md:  0.9rem;    /* dense body */
+  --fs-base: 1rem;
+  --fs-lg:  1.25rem;   /* metric values, card titles */
+  --fs-xl:  1.6rem;    /* section numbers */
+  --fs-2xl: 2rem;      /* hero numbers */
+
+  --bottom-nav-h: 60px;
 }
 
 :root[data-theme="dark"] {
@@ -113,15 +136,15 @@
   --clr-subtle:     #6a655e;
   --clr-danger:     #ff6b6b;
 
-  --clr-bg:         #16181c;
+  --clr-bg:         #181c20;   /* matches the dark illustrations' backdrop */
   --clr-surface:    #1e2127;
   --clr-surface-2:  #262a31;
   --clr-elevated:   #23272e;
   --clr-border:     rgba(255, 255, 255, 0.10);
   --clr-border-strong: #454b54;
 
-  --glass-bg:        rgba(24, 27, 32, 0.82);
-  --glass-bg-solid:  rgba(24, 27, 32, 0.97);
+  --glass-bg:        rgba(30, 34, 40, 0.82);
+  --glass-bg-solid:  rgba(24, 28, 32, 0.97);
 
   --scrim:          rgba(0, 0, 0, 0.6);
   --hover-wash:     rgba(255, 255, 255, 0.06);
@@ -161,6 +184,13 @@
   --run-intervals: #199e70;
   --run-trail: #c98500;
   --run-race: #d55181;
+  --hr-z1: #64b5f6;
+  --hr-z2: #81c784;
+  --hr-z3: #ffb74d;
+  --hr-z4: #ff8a3d;
+  --hr-z5: #ef5350;
+
+  --clr-brand-text: #ff6a2b;
 
   --skeleton-1: #23262c;
   --skeleton-2: #2e323a;

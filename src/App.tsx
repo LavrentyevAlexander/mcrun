@@ -568,7 +568,7 @@ export default function App() {
   }
 
   return (
-    <>
+    <div className="app-shell has-bottom-nav">
       <Navbar
         activeTab={activeTab}
         session={session}
@@ -588,18 +588,12 @@ export default function App() {
 
       <Drawer
         open={menuOpen}
-        activeTab={activeTab}
         syncLoading={syncLoading}
         syncError={syncError}
         theme={theme}
         onToggleTheme={toggleTheme}
         onClose={() => setMenuOpen(false)}
-        onTabClick={goTab}
         onSync={triggerSync}
-        onGoCompetitions={() => goTab("competitions")}
-        onGoGoals={() => goTab("goals")}
-        onGoHealth={() => goTab("health")}
-        onGoUtmb={() => goTab("utmb")}
         onLogout={handleLogout}
         syncLabel={syncLabel}
       />
@@ -702,9 +696,9 @@ export default function App() {
         </div>
       </div>
 
-<footer className="site-footer">
+      <footer className="site-footer">
         &copy; 2026 McWay.
       </footer>
-    </>
+    </div>
   );
 }

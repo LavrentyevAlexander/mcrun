@@ -1,7 +1,6 @@
 import { FaArrowsRotate, FaBars, FaRightFromBracket, FaSun, FaMoon, FaUser } from "react-icons/fa6";
 import type { Session, Tab } from "../types";
-import { TAB_META, ALL_TABS } from "../constants";
-import { NAV_LOGO, NAV_LOGO_DARK } from "../constants";
+import { TAB_META, NAV_GROUPS, NAV_LOGO, NAV_LOGO_DARK, groupForTab } from "../constants";
 
 interface NavbarProps {
   activeTab: Tab;
@@ -21,9 +20,11 @@ interface NavbarProps {
 }
 
 /**
- * Signed-in navigation. Desktop: every section in the top bar; the burger
- * holds only the theme switch and sync. Mobile: the hamburger opens the Drawer
- * (unchanged). Rendered only with a session — signed out there is no menu.
+ * Signed-in navigation. Desktop: the five section groups in the top bar; the
+ * burger holds only the theme switch and sync. Phones/tablets: the same groups
+ * in a bottom bar, the hamburger opens the Drawer (theme, sync, sign out).
+ * A group with several sections shows them as sub-tabs under the bar.
+ * Rendered only with a session — signed out there is no menu.
  */
 export default function Navbar({
   activeTab,
@@ -41,20 +42,24 @@ export default function Navbar({
   onLogoClick,
   onMenuOpen,
 }: NavbarProps) {
+  const group = groupForTab(activeTab);
+
   return (
     <>
       <nav className="navbar">
-        <img src={theme === "dark" ? NAV_LOGO_DARK : NAV_LOGO} alt="McRun" className="logo logo--link" onClick={onLogoClick} />
+        <button type="button" className="logo logo--link" onClick={onLogoClick} aria-label="McRun — Home">
+          <img src={theme === "dark" ? NAV_LOGO_DARK : NAV_LOGO} alt="" width={36} height={36} />
+        </button>
         <div className="nav-tabs">
-          {ALL_TABS.map((tab) => (
+          {NAV_GROUPS.map((g) => (
             <button
-              key={tab}
-              className={`nav-tab${activeTab === tab ? " active" : ""}`}
-              onClick={() => onTabClick(tab)}
-              title={TAB_META[tab].label}
+              key={g.id}
+              className={`nav-tab${group.id === g.id ? " active" : ""}`}
+              onClick={() => onTabClick(g.tabs[0])}
+              aria-current={group.id === g.id ? "page" : undefined}
             >
-              {TAB_META[tab].icon}
-              {TAB_META[tab].label}
+              {g.icon}
+              {g.label}
             </button>
           ))}
         </div>
@@ -107,6 +112,37 @@ export default function Navbar({
         <button className="hamburger" onClick={onMenuOpen} aria-label="Open menu">
           <span /><span /><span />
         </button>
+      </nav>
+
+      {group.tabs.length > 1 && (
+        <div className="subnav" role="tablist" aria-label={group.label}>
+          {group.tabs.map((tab) => (
+            <button
+              key={tab}
+              role="tab"
+              aria-selected={activeTab === tab}
+              className={`subnav-tab${activeTab === tab ? " active" : ""}`}
+              onClick={() => onTabClick(tab)}
+            >
+              {TAB_META[tab].icon}
+              {TAB_META[tab].label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <nav className="bottom-nav" aria-label="Sections">
+        {NAV_GROUPS.map((g) => (
+          <button
+            key={g.id}
+            className={`bottom-nav-item${group.id === g.id ? " active" : ""}`}
+            onClick={() => onTabClick(g.tabs[0])}
+            aria-current={group.id === g.id ? "page" : undefined}
+          >
+            {g.icon}
+            <span>{g.label}</span>
+          </button>
+        ))}
       </nav>
 
       {settingsOpen && <div className="profile-overlay" onClick={onSettingsToggle} />}

@@ -1,7 +1,6 @@
-import { monthlyVsLastYear } from "../utils";
+import { monthlyVsLastYear, ordinal } from "../utils";
 
 const MONTH_LABELS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const MONTH_RU = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
 /** Monthly km for `year`, each month paired with a pale bar for the same month last year. */
 export default function MonthlyChart({ rows, year }: { rows: { date: string; km: number }[]; year: number }) {
@@ -79,13 +78,14 @@ export default function MonthlyChart({ rows, year }: { rows: { date: string; km:
         const by = toBarY(km);
         const cx = bx + barW / 2;
         const slotCx = PAD.left + slotW * i + slotW / 2;
-        const asOf = m.partial ? ` на ${today.getDate()}-е` : "";
+        const mon = MONTH_LABELS[i];
+        const asOf = m.partial ? ` to the ${ordinal(today.getDate())}` : "";
         const tip = m.future
-          ? `${MONTH_RU[i]} ${year}: ещё не начался` + (m.prevKm > 0 ? ` (${MONTH_RU[i]} ${year - 1}: ${Math.round(m.prevKm)} км)` : "")
-          : `${MONTH_RU[i]} ${year}${asOf}: ${Math.round(km)} км` + (
+          ? `${mon} ${year}: not started yet` + (m.prevKm > 0 ? ` (${mon} ${year - 1}: ${Math.round(m.prevKm)} km)` : "")
+          : `${mon} ${year}${asOf}: ${Math.round(km)} km` + (
               m.pct !== null
-                ? ` (${m.pct >= 0 ? "+" : "−"}${Math.abs(Math.round(m.pct))}% к ${MONTH_RU[i]} ${year - 1}${asOf}: ${Math.round(m.prevKm)} км)`
-                : m.prevKm === 0 ? ` (в ${MONTH_RU[i]} ${year - 1} пробежек нет)` : ""
+                ? ` (${m.pct >= 0 ? "+" : "−"}${Math.abs(Math.round(m.pct))}% vs ${mon} ${year - 1}${asOf}: ${Math.round(m.prevKm)} km)`
+                : m.prevKm === 0 ? ` (no runs in ${mon} ${year - 1})` : ""
             );
         return (
           <g key={i}>
@@ -121,7 +121,7 @@ export default function MonthlyChart({ rows, year }: { rows: { date: string; km:
     {hasPrev && (
       <div className="chart-legend">
         <span><i className="cum-swatch cum-swatch--current" />{year}</span>
-        <span><i className="cum-swatch chart-swatch--prev" />{year - 1}{months.some((m) => m.partial) ? " (текущий месяц — на ту же дату)" : ""}</span>
+        <span><i className="cum-swatch chart-swatch--prev" />{year - 1}{months.some((m) => m.partial) ? " (current month to the same date)" : ""}</span>
       </div>
     )}
     </>

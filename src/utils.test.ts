@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  formatDuration, friendlyError, localDateStr, defaultDate, isTokenExpired,
+  formatDuration, ordinal, friendlyError, localDateStr, defaultDate, isTokenExpired,
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
   zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
@@ -432,5 +432,12 @@ describe("raceDates", () => {
     expect(raceDates([{ date: "2026-11-08" }], [{ date: "2026-11-08" }, { date: "2026-12-13" }]))
       .toEqual(["2026-11-08", "2026-12-13"]);
     expect(raceDates(undefined, undefined)).toEqual([]);
+  });
+});
+
+describe("ordinal", () => {
+  it("adds English ordinal suffixes", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31, 111].map(ordinal)).toEqual(
+      ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st", "111th"]);
   });
 });

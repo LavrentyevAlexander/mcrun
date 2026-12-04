@@ -1,10 +1,10 @@
-import { FaHouse, FaPersonRunning, FaCalendarDays, FaTrophy, FaBolt, FaHeartPulse, FaCalendarCheck, FaBullseye, FaMountain } from "react-icons/fa6";
+import { FaHouse, FaPersonRunning, FaCalendarDays, FaTrophy, FaBolt, FaHeartPulse, FaCalendarCheck, FaBullseye, FaMountain, FaMedal } from "react-icons/fa6";
 import { GiRunningShoe } from "react-icons/gi";
 import type { Tab } from "./types";
 
 export const TAB_META: Record<string, { label: string; icon: React.ReactNode }> = {
   home:         { label: "Home",           icon: <FaHouse /> },
-  runs:         { label: "Run History",    icon: <FaPersonRunning /> },
+  runs:         { label: "History",        icon: <FaPersonRunning /> },
   yearly:       { label: "Mileage",        icon: <FaCalendarDays /> },
   gear:         { label: "Gear",           icon: <GiRunningShoe /> },
   health:       { label: "Health",         icon: <FaHeartPulse /> },
@@ -15,24 +15,38 @@ export const TAB_META: Record<string, { label: string; icon: React.ReactNode }> 
   utmb:         { label: "UTMB Index",     icon: <FaMountain /> },
 };
 
-/** Mobile drawer's section list (the rest sit below the sync buttons there). */
-export const NAV_TABS: Tab[] = ["home", "runs", "yearly", "gear", "calendar", "records"];
-/** Desktop top bar: every section. */
-export const ALL_TABS: Tab[] = ["home", "runs", "yearly", "gear", "calendar", "records", "health", "competitions", "goals", "utmb"];
+/**
+ * Navigation groups: five entries in the desktop top bar and the mobile bottom
+ * bar. A group with several sections shows them as sub-tabs under the navbar;
+ * clicking the group opens its first section. Every section keeps its own path.
+ */
+export interface NavGroup { id: string; label: string; icon: React.ReactNode; tabs: Tab[] }
+export const NAV_GROUPS: NavGroup[] = [
+  { id: "home",     label: "Home",     icon: <FaHouse />,          tabs: ["home"] },
+  { id: "training", label: "Training", icon: <FaPersonRunning />,  tabs: ["runs", "calendar", "yearly"] },
+  { id: "results",  label: "Results",  icon: <FaMedal />,          tabs: ["records", "competitions", "goals", "utmb"] },
+  { id: "health",   label: "Health",   icon: <FaHeartPulse />,     tabs: ["health"] },
+  { id: "gear",     label: "Gear",     icon: <GiRunningShoe />,    tabs: ["gear"] },
+];
 
-export const LOGOS = ["/logo.png", "/logo-2.png", "/logo-3.jpg", "/logo-4.png"];
-export const LOGOS_DARK = ["/logo_black.jpeg", "/logo-2_black.jpeg", "/logo-3_black.jpeg", "/logo-4_black.jpeg"];
+export function groupForTab(tab: Tab): NavGroup {
+  return NAV_GROUPS.find((g) => g.tabs.includes(tab)) ?? NAV_GROUPS[0];
+}
 
-export const NAV_LOGO = "/sneaker.png";
-export const NAV_LOGO_DARK = "/sneaker_black.jpeg";
+/** Home carousel illustrations; transparent WebP so they sit on the page colour in both themes. */
+export const LOGOS = ["/img/logo.webp", "/img/logo-2.webp", "/img/logo-3.webp", "/img/logo-4.webp"];
+export const LOGOS_DARK = ["/img/logo-dark.webp", "/img/logo-2-dark.webp", "/img/logo-3-dark.webp", "/img/logo-4-dark.webp"];
+
+export const NAV_LOGO = "/img/sneaker.webp";
+export const NAV_LOGO_DARK = "/img/sneaker-dark.webp";
 
 /** Heart-rate zone labels/colours with fallback bounds (`max` exclusive). The
  *  Runs tab replaces the bounds with Garmin's (see api/_zones.py); the defaults
  *  must match DEFAULT_BOUNDS there. */
 export const HR_ZONES = [
-  { label: "Z1 Recovery",  max: 130, color: "#64b5f6" },
-  { label: "Z2 Aerobic",   max: 148, color: "#81c784" },
-  { label: "Z3 Tempo",     max: 162, color: "#ffb74d" },
-  { label: "Z4 Threshold", max: 174, color: "#ef6c00" },
-  { label: "Z5 Max",       max: Infinity, color: "#c62828" },
+  { label: "Z1 Recovery",  max: 130, color: "var(--hr-z1)" },
+  { label: "Z2 Aerobic",   max: 148, color: "var(--hr-z2)" },
+  { label: "Z3 Tempo",     max: 162, color: "var(--hr-z3)" },
+  { label: "Z4 Threshold", max: 174, color: "var(--hr-z4)" },
+  { label: "Z5 Max",       max: Infinity, color: "var(--hr-z5)" },
 ];
