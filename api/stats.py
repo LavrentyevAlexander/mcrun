@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 import psycopg2.extras
 
 from _db import get_conn, send_error, send_json, verify_read_token
-from _zones import resolve_zones
+from _zones import resolve_zones, zones_payload
 
 
 def format_pace(moving_sec, distance_km):
@@ -64,12 +64,17 @@ class handler(BaseHTTPRequestHandler):
                     )
                     race_days = cur.fetchall()
                     zones_row = None
+                    custom_zones = None
                     if with_hr:
                         cur.execute("SELECT hr_zones, lt_hr, synced_at FROM garmin_metrics WHERE id = 1")
                         zones_row = cur.fetchone()
+                        # Athlete's own zones (migration 024) win over Garmin's.
+                        cur.execute("SELECT * FROM athlete_zones WHERE id = 1")
+                        custom_zones = cur.fetchone()
                     garmin_synced = zones_row["synced_at"] if zones_row else None
+                    zones_updated = custom_zones["updated_at"] if custom_zones else None
                     races_key = f"{len(race_days)}:{race_days[-1]['date'] if race_days else ''}"
-                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}:{latest['weather']}:{garmin_synced}:{races_key}"
+                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}:{latest['weather']}:{garmin_synced}:{zones_updated}:{races_key}"
                     etag = '"' + hashlib.md5(etag_src.encode()).hexdigest() + '"'
                     if self.headers.get("If-None-Match") == etag:
                         self.send_response(304)
@@ -203,7 +208,9 @@ class handler(BaseHTTPRequestHandler):
                 body["hr_zones"] = resolve_zones(
                     zones_row["hr_zones"] if zones_row else None,
                     zones_row["lt_hr"] if zones_row else None,
+                    custom_zones,
                 )
+                body["zones"] = zones_payload(custom_zones)
             send_json(self, 200, body,
                       extra_headers={"ETag": etag, "Cache-Control": "private, no-cache"})
 

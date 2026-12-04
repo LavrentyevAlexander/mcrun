@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { googleLogout } from "@react-oauth/google";
 import "./App.css";
-import type { CalendarData, DailyHealth, GarminMetrics, RecordProgression, GarminRecord, Competition, Goal, GoalStatus, Session, StatsResponse, Tab, UtmbStats } from "./types";
+import type { AthleteZonesInput, CalendarData, DailyHealth, GarminMetrics, RecordProgression, GarminRecord, Competition, Goal, GoalStatus, Session, StatsResponse, Tab, UtmbStats } from "./types";
 import { localDateStr, friendlyError, weekStart } from "./utils";
 import { LOGIN_PATH, legacyHashPath, loginUrl, pathForTab, safeNextPath, tabFromPath } from "./routes";
 
@@ -288,6 +288,26 @@ export default function App() {
       setRunsError(e instanceof Error ? friendlyError(e.message) : "Unknown error");
     } finally {
       setRunsLoading(false);
+    }
+  }
+
+  /** Saves the athlete's own training zones, then reloads the runs (zones arrive with ?hr=1). */
+  async function saveZones(input: AthleteZonesInput): Promise<string | null> {
+    try {
+      const res = await fetch("/api/garmin_metrics?zones=1", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      if (handle401(res)) return null;
+      const json = await res.json();
+      if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
+      fetchRuns();
+      return null;
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      if (isAuthMsg(msg)) { handleAuthExpired(); return null; }
+      return friendlyError(msg);
     }
   }
 
@@ -661,7 +681,7 @@ export default function App() {
             <LoadTab allTimeData={allTimeData} allTimeLoading={allTimeLoading} allTimeError={allTimeError} />
           )}
           {activeTab === "efficiency" && (
-            <EfficiencyTab runsData={runsData} runsLoading={runsLoading} runsError={runsError} competitions={competitions} />
+            <EfficiencyTab runsData={runsData} runsLoading={runsLoading} runsError={runsError} competitions={competitions} onSaveZones={saveZones} />
           )}
           {activeTab === "habits" && (
             <HabitsTab allTimeData={allTimeData} allTimeLoading={allTimeLoading} allTimeError={allTimeError} competitions={competitions} />

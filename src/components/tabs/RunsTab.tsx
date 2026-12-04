@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { StatsResponse } from "../../types";
-import { formatDuration, localDateStr, paginate, periodStart, weeklyZoneSeconds, zoneSeconds, zonesWithBounds } from "../../utils";
+import { formatDuration, localDateStr, paginate, periodStart, weeklyZoneSeconds, zoneSeconds, resolvedHrZones } from "../../utils";
 import type { RunsPeriod } from "../../utils";
 import { HR_ZONES } from "../../constants";
 import Skeleton from "../Skeleton";
@@ -87,9 +87,10 @@ export default function RunsTab({ runsData, runsLoading, runsError }: RunsTabPro
   const totalSec = inPeriod.reduce((sum, a) => sum + a.elapsed_sec, 0);
   const pageData = paginate(sortedActivities, page, PAGE_SIZE);
 
-  // Zone bounds come from Garmin (custom zones or lactate threshold) via the API.
-  const zones = zonesWithBounds(HR_ZONES, runsData?.hr_zones?.bounds);
+  // Zone bounds via the API: your own zones (Efficiency tab) → Garmin's → lactate threshold → defaults.
+  const zones = resolvedHrZones(HR_ZONES, runsData?.hr_zones);
   const zoneSourceText = !runsData?.hr_zones ? null
+    : runsData.hr_zones.source === "custom" ? `Your zones${runsData.hr_zones.origin ? ` from ${runsData.hr_zones.origin}` : ""} (edit on Efficiency)`
     : runsData.hr_zones.source === "garmin" ? "Zones from Garmin"
     : runsData.hr_zones.source === "lthr" ? `Zones from lactate threshold ${runsData.hr_zones.lthr} bpm`
     : "Default zones (no Garmin zones or threshold yet)";

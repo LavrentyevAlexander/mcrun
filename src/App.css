@@ -2226,3 +2226,17 @@ button.goal-check:hover:not(:disabled) {
 .chart-ref-label { paint-order: stroke; stroke: var(--clr-bg); stroke-width: 3px; }
 .analytics .health-tiles { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 @media (max-width: 767px) { .an-hide-mobile { display: none; } }
+
+/* ── Training zones card (Efficiency tab) ── */
+.zones-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem 1.5rem; align-items: start; margin: 0.5rem 0 0.75rem; }
+.zones-table { border-collapse: collapse; font-size: var(--fs-sm); width: 100%; }
+.zones-table th { text-align: left; font-weight: 600; color: var(--clr-heading); padding: 0.4rem 0.6rem; }
+.zones-table td { padding: 0.3rem 0.6rem; border-top: 1px solid var(--clr-border); white-space: nowrap; }
+.zones-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.zone-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.45rem; vertical-align: baseline; }
+.zones-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.6rem 1rem; max-width: 46rem; margin-top: 0.5rem; }
+.zones-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--fs-sm); color: var(--clr-muted); }
+.zones-form-wide { grid-column: 1 / -1; }
+.zones-form-actions { grid-column: 1 / -1; display: flex; gap: 0.5rem; }
+.zones-form .error { grid-column: 1 / -1; margin: 0; }
+.zones-btn-muted { background: var(--clr-muted); }

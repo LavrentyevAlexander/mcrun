@@ -45,8 +45,8 @@ export const NAV_LOGO = "/img/sneaker.webp";
 export const NAV_LOGO_DARK = "/img/sneaker-dark.webp";
 
 /** Heart-rate zone labels/colours with fallback bounds (`max` exclusive). The
- *  Runs tab replaces the bounds with Garmin's (see api/_zones.py); the defaults
- *  must match DEFAULT_BOUNDS there. */
+ *  API's zones replace the bounds — and, for your own zones, the names
+ *  (`resolvedHrZones`, api/_zones.py); the defaults must match DEFAULT_BOUNDS there. */
 export const HR_ZONES = [
   { label: "Z1 Recovery",  max: 130, color: "var(--hr-z1)" },
   { label: "Z2 Aerobic",   max: 148, color: "var(--hr-z2)" },

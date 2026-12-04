@@ -110,11 +110,37 @@ export interface DailyHealth {
 }
 
 export interface HrZonesInfo {
-  /** garmin = user's zones from Garmin; lthr = derived from lactate threshold; default = built-in */
-  source: "garmin" | "lthr" | "default";
+  /** custom = athlete's own (athlete_zones, e.g. TrainingPeaks); garmin = Garmin's zones;
+   *  lthr = derived from lactate threshold; default = built-in */
+  source: "custom" | "garmin" | "lthr" | "default";
   /** Exclusive upper bounds of Z1–Z4; Z5 is everything above. */
   bounds: number[];
   lthr: number | null;
+  /** custom only: where the zones came from (e.g. "TrainingPeaks"). */
+  origin?: string | null;
+  /** custom only: five zone names. */
+  labels?: string[];
+}
+
+/** Athlete's own zones (athlete_zones), as saved from the Efficiency tab. */
+export interface AthleteZones {
+  source: string | null;
+  lthr: number | null;
+  threshold_pace_sec: number | null;
+  /** sec/km, slowest first — exclusive limits of Z1…Z6 (7 zones). */
+  pace_bounds: number[] | null;
+  pace_labels: string[] | null;
+  threshold_power_w: number | null;
+  /** W, ascending — exclusive upper limits of zones 1–5 (6 zones). */
+  power_bounds: number[] | null;
+  power_labels: string[] | null;
+  updated_at?: string | null;
+}
+
+/** Body of PUT /api/garmin_metrics?zones=1. */
+export interface AthleteZonesInput extends Omit<AthleteZones, "updated_at"> {
+  hr_bounds: number[];
+  hr_labels: string[] | null;
 }
 
 export interface StatsResponse {
@@ -123,6 +149,8 @@ export interface StatsResponse {
   /** Past competitions, date + name only (public; full records need sign-in). */
   race_days?: { date: string; name: string }[];
   hr_zones?: HrZonesInfo;
+  /** With ?hr=1: the athlete's own zones (pace/power reference), null when none saved. */
+  zones?: AthleteZones | null;
   error?: string;
 }
 
