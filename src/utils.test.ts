@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  formatDuration, ordinal, friendlyError, localDateStr, defaultDate, isTokenExpired,
+  formatDuration, ordinal, periodStart, paginate, friendlyError, localDateStr, defaultDate, isTokenExpired,
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
   zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
@@ -439,5 +439,31 @@ describe("ordinal", () => {
   it("adds English ordinal suffixes", () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31, 111].map(ordinal)).toEqual(
       ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st", "111th"]);
+  });
+});
+
+describe("periodStart", () => {
+  const today = new Date(2026, 11, 4); // 4 Dec 2026
+  it("covers the last 4 weeks including today", () => {
+    expect(periodStart("4w", today)).toBe("2026-11-07");
+  });
+  it("covers the last 3 months", () => {
+    expect(periodStart("3m", today)).toBe("2026-09-05");
+  });
+  it("starts the year on 1 January and has no limit for all", () => {
+    expect(periodStart("year", today)).toBe("2026-01-01");
+    expect(periodStart("all", today)).toBeNull();
+  });
+});
+
+describe("paginate", () => {
+  const rows = Array.from({ length: 53 }, (_, i) => i);
+  it("slices pages and counts them", () => {
+    expect(paginate(rows, 0, 25)).toEqual({ items: rows.slice(0, 25), page: 0, pages: 3 });
+    expect(paginate(rows, 2, 25).items).toEqual([50, 51, 52]);
+  });
+  it("clamps out-of-range pages and handles an empty list", () => {
+    expect(paginate(rows, 9, 25).page).toBe(2);
+    expect(paginate([], 0, 25)).toEqual({ items: [], page: 0, pages: 1 });
   });
 });

@@ -70,6 +70,26 @@ export function ordinal(n: number): string {
   return n + (["th", "st", "nd", "rd"][n % 10] ?? "th");
 }
 
+/** Summary periods on the History tab. */
+export type RunsPeriod = "4w" | "3m" | "year" | "all";
+
+/** First date (YYYY-MM-DD, inclusive) of `period` ending `today`; null = no limit. */
+export function periodStart(period: RunsPeriod, today: Date): string | null {
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (period === "4w") d.setDate(d.getDate() - 27);
+  else if (period === "3m") d.setMonth(d.getMonth() - 3, d.getDate() + 1);
+  else if (period === "year") return `${today.getFullYear()}-01-01`;
+  else return null;
+  return localDateStr(d);
+}
+
+/** Page `page` (0-based, clamped) of `rows`, plus the page count (≥ 1). */
+export function paginate<T>(rows: T[], page: number, size: number): { items: T[]; page: number; pages: number } {
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const p = Math.min(Math.max(0, page), pages - 1);
+  return { items: rows.slice(p * size, (p + 1) * size), page: p, pages };
+}
+
 export function weekStart(d: Date): string {
   const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   x.setDate(x.getDate() - ((x.getDay() + 6) % 7));

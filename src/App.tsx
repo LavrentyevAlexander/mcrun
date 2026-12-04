@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { googleLogout } from "@react-oauth/google";
 import "./App.css";
 import type { CalendarData, DailyHealth, GarminMetrics, RecordProgression, GarminRecord, Competition, Goal, GoalStatus, Session, StatsResponse, Tab, UtmbStats } from "./types";
-import { localDateStr, friendlyError, defaultDate, weekStart } from "./utils";
+import { localDateStr, friendlyError, weekStart } from "./utils";
 import { LOGIN_PATH, legacyHashPath, loginUrl, pathForTab, safeNextPath, tabFromPath } from "./routes";
 
 import HomeTab from "./components/tabs/HomeTab";
@@ -58,8 +58,6 @@ export default function App() {
   const [allTimeError, setAllTimeError] = useState("");
 
   // Runs data: date-filtered
-  const [afterDate, setAfterDate] = useState(defaultDate);
-  const [allTime, setAllTime] = useState(false);
   const [runsData, setRunsData] = useState<StatsResponse | null>(null);
   const [runsLoading, setRunsLoading] = useState(false);
   const [runsError, setRunsError] = useState("");
@@ -243,7 +241,7 @@ export default function App() {
       await fetchSyncStatus();
       // Refresh data after sync
       fetchAllTime();
-      if (source === "strava") { setRunsData(null); }
+      if (source === "strava") { setRunsData(null); if (activeTab === "runs") fetchRuns(); }
       if (source === "garmin") { setRecords(null); fetchGarminMetrics(); fetchHealthHistory(); }
     } catch (e: unknown) {
       setSyncError(e instanceof Error ? friendlyError(e.message) : "Sync failed");
@@ -273,8 +271,9 @@ export default function App() {
     setRunsError("");
     setRunsData(null);
     try {
-      const date = allTime ? "1970-01-01" : afterDate;
-      const res = await fetch(`/api/stats?after_date=${date}&hr=1`);
+      // The whole history: the table pages through it, summaries pick a period,
+      // and the effort colours need each run's previous 28 days.
+      const res = await fetch("/api/stats?after_date=1970-01-01&hr=1");
       const json: StatsResponse = await res.json();
       if (!res.ok || json.error) throw new Error(json.error || `HTTP ${res.status}`);
       setRunsData(json);
@@ -520,7 +519,7 @@ export default function App() {
     if (initializedTabs.current.has(tab)) return;
     initializedTabs.current.add(tab);
 
-    if (tab === "runs") fetchRuns();
+    if (tab === "runs" && !runsData && !runsLoading) fetchRuns();
     if (tab === "records") fetchRecords();
     if (tab === "goals") fetchGoals();
     if (tab === "calendar") fetchCalendarEvents();
@@ -639,16 +638,7 @@ export default function App() {
 
           {/* ── RUNS ── */}
           {activeTab === "runs" && (
-            <RunsTab
-              runsData={runsData}
-              runsLoading={runsLoading}
-              runsError={runsError}
-              afterDate={afterDate}
-              allTime={allTime}
-              onAfterDateChange={setAfterDate}
-              onAllTimeChange={setAllTime}
-              onLoad={fetchRuns}
-            />
+            <RunsTab runsData={runsData} runsLoading={runsLoading} runsError={runsError} />
           )}
 
           {/* ── YEARLY ── */}
