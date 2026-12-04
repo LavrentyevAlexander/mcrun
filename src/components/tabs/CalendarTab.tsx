@@ -19,22 +19,17 @@ function typeClass(type: string): string {
   return "cal-other";
 }
 
-const DOW_RU: Record<string, string> = { Mon: "Пн", Tue: "Вт", Wed: "Ср", Thu: "Чт", Fri: "Пт", Sat: "Сб", Sun: "Вс" };
-const MON_RU: Record<string, string> = { Jan: "янв", Feb: "фев", Mar: "мар", Apr: "апр", May: "май", Jun: "июн", Jul: "июл", Aug: "авг", Sep: "сен", Oct: "окт", Nov: "ноя", Dec: "дек" };
-
 function fmtDow(d: Date): string {
-  const en = d.toLocaleString("en", { weekday: "short" });
-  return DOW_RU[en] ?? en;
+  return d.toLocaleString("en", { weekday: "short" });
 }
 
 function fmtMonthDay(d: Date): string {
-  const m = d.toLocaleString("en", { month: "short" });
-  return `${d.getDate()} ${MON_RU[m] ?? m}`;
+  return `${d.getDate()} ${d.toLocaleString("en", { month: "short" })}`;
 }
 
 const STATUS_BADGE: Partial<Record<PlanStatus, { icon: string; label: string }>> = {
-  done:   { icon: "✓", label: "Выполнено" },
-  missed: { icon: "✗", label: "Пропущено" },
+  done:   { icon: "✓", label: "Done" },
+  missed: { icon: "✗", label: "Missed" },
 };
 
 function Adherence({ title, done, total }: { title: string; done: number; total: number }) {
@@ -93,9 +88,9 @@ export default function CalendarTab({ calendarData, calendarLoading, calendarErr
       )}
       {!calendarLoading && calendarData && (thisWeek.total > 0 || lastWeek.total > 0) && (
         <div className="cal-adherence">
-          <span className="cal-adherence-title">Беговые по плану</span>
-          <Adherence title="эта неделя" {...thisWeek} />
-          <Adherence title="прошлая" {...lastWeek} />
+          <span className="cal-adherence-title">Planned runs done</span>
+          <Adherence title="this week" {...thisWeek} />
+          <Adherence title="last week" {...lastWeek} />
         </div>
       )}
       {!calendarLoading && calendarData && (
@@ -114,7 +109,7 @@ export default function CalendarTab({ calendarData, calendarLoading, calendarErr
             return (
               <div key={dateStr} className={`cal-row${isToday ? " cal-row--today" : ""}${isPast ? " cal-row--past" : ""}${empty ? " cal-row--rest" : ""}`}>
                 <div className="cal-row-label">
-                  <span className="cal-row-dow">{isToday ? "сегодня" : fmtDow(d)}</span>
+                  <span className="cal-row-dow">{isToday ? "Today" : fmtDow(d)}</span>
                   <span className="cal-row-date">{fmtMonthDay(d)}</span>
                 </div>
                 <div className="cal-row-events">
@@ -136,13 +131,13 @@ export default function CalendarTab({ calendarData, calendarLoading, calendarErr
                         </div>
                         {(ev.distance_km > 0 || ev.duration_sec > 0) && (
                           <div className="cal-card-meta">
-                            {ev.distance_km > 0 && <span>{ev.distance_km.toFixed(1)} км</span>}
+                            {ev.distance_km > 0 && <span>{ev.distance_km.toFixed(1)} km</span>}
                             {ev.duration_sec > 0 && <span>{formatDuration(ev.duration_sec)}</span>}
                           </div>
                         )}
                         {status === "done" && runs.map((r) => (
                           <div key={r.strava_id} className="cal-card-actual">
-                            Факт: {r.km.toFixed(1)} км · {formatDuration(r.moving_sec)}
+                            Actual: {r.km.toFixed(1)} km · {formatDuration(r.moving_sec)}
                           </div>
                         ))}
                       </div>
@@ -150,14 +145,14 @@ export default function CalendarTab({ calendarData, calendarLoading, calendarErr
                   })}
                   {!hasPlannedRun && runs.map((r) => (
                     <div key={r.strava_id} className={`cal-card cal-run${known ? " cal-card--unplanned" : ""}`}
-                      title={known ? undefined : "План на этот день не сохранён"}>
+                      title={known ? undefined : "No plan on record for this day"}>
                       <div className="cal-card-top">
                         <span className="cal-card-emoji">🏃</span>
                         <span className="cal-card-name">{r.name}</span>
-                        {known && <span className="cal-status cal-status--extra">вне плана</span>}
+                        {known && <span className="cal-status cal-status--extra">Unplanned</span>}
                       </div>
                       <div className="cal-card-meta">
-                        <span>{r.km.toFixed(1)} км</span>
+                        <span>{r.km.toFixed(1)} km</span>
                         <span>{formatDuration(r.moving_sec)}</span>
                       </div>
                     </div>

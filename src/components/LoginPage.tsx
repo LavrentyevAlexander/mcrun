@@ -19,12 +19,16 @@ export default function LoginPage({ theme, error, loading, onCredential }: Login
       {loading
         ? <p className="login-sub">Signing in…</p>
         : (
-          <GoogleLogin
-            key={theme}
-            theme={googleBtnTheme()}
-            onSuccess={(r) => { if (r.credential) onCredential(r.credential); }}
-            onError={() => {/* shown via error after a failed exchange */}}
-          />
+          <div className="google-btn">
+            <GoogleLogin
+              key={theme}
+              theme={googleBtnTheme()}
+              text="signin_with"
+              shape="pill"
+              onSuccess={(r) => { if (r.credential) onCredential(r.credential); }}
+              onError={() => {/* shown via error after a failed exchange */}}
+            />
+          </div>
         )}
       {error && <p className="error">{error}</p>}
       <a href="/" className="login-back">← Home</a>

@@ -1,39 +1,26 @@
-import { FaTrophy, FaArrowsRotate, FaRightFromBracket, FaBullseye, FaHeartPulse, FaMountain, FaSun, FaMoon } from "react-icons/fa6";
-import type { Tab } from "../types";
-import { TAB_META, NAV_TABS } from "../constants";
+import { FaArrowsRotate, FaRightFromBracket, FaSun, FaMoon } from "react-icons/fa6";
 
 interface DrawerProps {
   open: boolean;
-  activeTab: Tab;
   syncLoading: Record<string, boolean>;
   syncError: string;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   onClose: () => void;
-  onTabClick: (tab: Tab) => void;
   onSync: (source: "strava" | "garmin") => void;
-  onGoCompetitions: () => void;
-  onGoGoals: () => void;
-  onGoHealth: () => void;
-  onGoUtmb: () => void;
   onLogout: () => void;
   syncLabel: (src: "strava" | "garmin") => string;
 }
 
+/** Phone/tablet settings sheet: theme, sync and sign out. Sections live in the bottom bar. */
 export default function Drawer({
   open,
-  activeTab,
   syncLoading,
   syncError,
   theme,
   onToggleTheme,
   onClose,
-  onTabClick,
   onSync,
-  onGoCompetitions,
-  onGoGoals,
-  onGoHealth,
-  onGoUtmb,
   onLogout,
   syncLabel,
 }: DrawerProps) {
@@ -42,19 +29,6 @@ export default function Drawer({
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <div className="drawer" onClick={(e) => e.stopPropagation()}>
-        {NAV_TABS.map((tab) => (
-          <button
-            key={tab}
-            className={`drawer-item${activeTab === tab ? " active" : ""}`}
-            onClick={() => { onTabClick(tab); onClose(); }}
-          >
-            {TAB_META[tab].icon}
-            {TAB_META[tab].label}
-          </button>
-        ))}
-
-        <div className="drawer-divider" />
-
         <button
           type="button"
           className="drawer-item theme-row"
@@ -72,48 +46,20 @@ export default function Drawer({
 
         <div className="drawer-divider" />
 
-        <>
-            {syncError && <p className="profile-error" style={{ padding: "0 1.5rem" }}>{syncError}</p>}
-            {(["strava"] as const).map((src) => (
-              <button key={src} className="drawer-item" disabled={syncLoading[src]}
-                onClick={() => onSync(src)}>
-                <FaArrowsRotate className={syncLoading[src] ? "spin" : ""} />
-                {syncLabel(src)}
-              </button>
-            ))}
-            <button className="drawer-item" disabled={syncLoading["garmin"]}
-              onClick={() => onSync("garmin")}>
-              <FaArrowsRotate className={syncLoading["garmin"] ? "spin" : ""} />
-              {syncLabel("garmin")}
-            </button>
-            <button
-              className={`drawer-item${activeTab === "health" ? " active" : ""}`}
-              onClick={() => { onGoHealth(); onClose(); }}
-            >
-              <FaHeartPulse />Health
-            </button>
-            <button
-              className={`drawer-item${activeTab === "competitions" ? " active" : ""}`}
-              onClick={() => { onGoCompetitions(); onClose(); }}
-            >
-              <FaTrophy />Competitions
-            </button>
-            <button
-              className={`drawer-item${activeTab === "goals" ? " active" : ""}`}
-              onClick={() => { onGoGoals(); onClose(); }}
-            >
-              <FaBullseye />Goals
-            </button>
-            <button
-              className={`drawer-item${activeTab === "utmb" ? " active" : ""}`}
-              onClick={() => { onGoUtmb(); onClose(); }}
-            >
-              <FaMountain />UTMB Index
-            </button>
-            <button className="drawer-item drawer-signout" onClick={() => { onLogout(); onClose(); }}>
-              <FaRightFromBracket />Sign out
-            </button>
-        </>
+        {syncError && <p className="profile-error drawer-error">{syncError}</p>}
+        {(["strava", "garmin"] as const).map((src) => (
+          <button key={src} className="drawer-item" disabled={syncLoading[src]}
+            onClick={() => onSync(src)}>
+            <FaArrowsRotate className={syncLoading[src] ? "spin" : ""} />
+            {syncLabel(src)}
+          </button>
+        ))}
+
+        <div className="drawer-divider" />
+
+        <button className="drawer-item drawer-signout" onClick={() => { onLogout(); onClose(); }}>
+          <FaRightFromBracket />Sign out
+        </button>
       </div>
     </div>
   );
