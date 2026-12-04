@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { Competition, StatsResponse } from "../../types";
+import type { AthleteZonesInput, Competition, StatsResponse } from "../../types";
 import { LineChart, PACE_STEPS, shortDay } from "../MiniChart";
 import Skeleton from "../Skeleton";
+import ZonesCard from "../ZonesCard";
 import { HR_ZONES } from "../../constants";
-import { localDateStr, raceDates, zonesWithBounds } from "../../utils";
+import { localDateStr, raceDates, resolvedHrZones, zoneRangeText } from "../../utils";
 import { decouplingRuns, DRIFT_GOOD, fmtPace, trailingMean, trailRuns, weeklyBandPace } from "../../analytics";
 
 interface EfficiencyTabProps {
@@ -11,6 +12,7 @@ interface EfficiencyTabProps {
   runsLoading: boolean;
   runsError: string;
   competitions: Competition[] | null;
+  onSaveZones: (input: AthleteZonesInput) => Promise<string | null>;
 }
 
 const RANGES = [
@@ -20,7 +22,7 @@ const RANGES = [
 ];
 const TRAIL_ROWS = 15;
 
-export default function EfficiencyTab({ runsData, runsLoading, runsError, competitions }: EfficiencyTabProps) {
+export default function EfficiencyTab({ runsData, runsLoading, runsError, competitions, onSaveZones }: EfficiencyTabProps) {
   const [months, setMonths] = useState(12);
   if (runsError) return <p className="error">{runsError}</p>;
   if (runsLoading || !runsData) return <Skeleton variant="lines" rows={8} />;
@@ -36,8 +38,11 @@ export default function EfficiencyTab({ runsData, runsLoading, runsError, compet
   const recentAvg = recent.length ? recent.reduce((s, a) => s + a.hr_drift!, 0) / recent.length : null;
 
   // Pace at Z2
-  const zones = zonesWithBounds(HR_ZONES, runsData.hr_zones?.bounds);
+  const zones = resolvedHrZones(HR_ZONES, runsData.hr_zones);
   const z2lo = zones[0].max, z2hi = zones[1].max;
+  const z2name = zones[1].label.replace(/^Z2\s*/, "") || "Z2";
+  const pace = runsData.zones?.pace_bounds;
+  const z2paceText = pace && pace.length === 6 ? zoneRangeText(pace, 1, "pace") : null;
   const z2 = weeklyBandPace(acts, z2lo, z2hi);
   const z2trend = trailingMean(z2.map((p) => p.pace), 4);
   const z2first = z2trend[0], z2last = z2trend[z2trend.length - 1];
@@ -58,12 +63,13 @@ export default function EfficiencyTab({ runsData, runsLoading, runsError, compet
       <section className="an-section">
         <h3>Pace at Z2 heart rate</h3>
         <p className="chart-caption">
-          Grade-adjusted pace while your heart rate was in Z2 ({z2lo}–{z2hi - 1} bpm), per week; the line is the 4-week average.
+          Grade-adjusted pace while your heart rate was in Z2 {z2name} ({z2lo}–{z2hi - 1} bpm), per week; the line is the 4-week average.
           Faster at the same heart rate = better aerobic fitness.
           {z2trend.length > 1 && (
             <> Trend: <b>{fmtPace(z2first)}</b> → <b>{fmtPace(z2last)}</b> /km
               {" "}({z2last < z2first ? "faster" : z2last > z2first ? "slower" : "no change"} by {Math.round(Math.abs(z2first - z2last))} s/km).</>
           )}
+          {z2paceText && <> Your Z2 pace zone: <b>{z2paceText}</b> /km.</>}
         </p>
         <div className="yearly-chart-wrap">
           {z2.length > 1 ? (
@@ -141,6 +147,7 @@ export default function EfficiencyTab({ runsData, runsLoading, runsError, compet
           GAP = the flat pace with the same energy cost (Minetti model on Strava’s grade stream). Trail = over 25 m climb per km or a “trail” shoe.
         </p>
       </section>
+      <ZonesCard hr={runsData.hr_zones} hrZones={zones} zones={runsData.zones} onSave={onSaveZones} />
     </div>
   );
 }

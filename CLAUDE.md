@@ -73,7 +73,7 @@ The frontend sends no `Authorization` header: same-origin `fetch` carries the se
 | `api/sync_strava.py`     | Incremental Strava sync + CTL fitness recompute. Requires auth.  |
 | `api/sync_garmin.py`     | Garmin records + health metrics sync. Requires auth.             |
 | `api/_health.py`         | Per-night sleep / HRV / resting-HR sync into `daily_health`, used by `sync_garmin.py`. Not a deployed endpoint. |
-| `api/garmin_metrics.py`  | GET today's Garmin snapshot (`garmin_metrics`), or with `?days=N` (≤730) `{daily: [...]}` from `daily_health`, oldest first. Auth: Google or `READONLY_TOKEN`. |
+| `api/garmin_metrics.py`  | GET today's Garmin snapshot (`garmin_metrics`), or with `?days=N` (≤730) `{daily: [...]}` from `daily_health`, oldest first. Auth: Google or `READONLY_TOKEN`. PUT `?zones=1` saves the athlete's own training zones (`athlete_zones`, `verify_token`) — here because of the 12-function cap. |
 | `api/_calendar.py`       | Planned-workout (Garmin calendar) parse + upsert/prune, used by `sync_garmin.py`. Not a deployed endpoint. |
 | `api/garmin_calendar.py` | GET `{planned, actual}` for a date range — Garmin plan + Strava runs, for plan vs. actual. |
 | `api/utmb.py`            | GET: UTMB Index history + synced races. POST: manual sync trigger (calls `_utmb.sync_utmb`). Requires auth. |
@@ -106,6 +106,8 @@ daily_health  date (PK, wake-up date, Europe/Podgorica), sleep_score, sleep_sec,
               light_sec, rem_sec, awake_sec, sleep_start, sleep_end (local wall time),
               hrv_avg, hrv_status, resting_hr, avg_sleep_stress, respiration_avg,
               body_battery_charged, training_readiness, parser_version, synced_at
+athlete_zones  id = 1, source, lthr, hr_bounds/hr_labels, threshold_pace_sec, pace_bounds (sec/km, slowest
+              first)/pace_labels, threshold_power_w, power_bounds/power_labels, updated_at — own zones (TrainingPeaks)
 utmb_index_history  date (unique), general_index, index_20k/50k/100k/100m, nationality, age_group, synced_at
 utmb_races    utmb_uri (unique), date, event_name, race_name, distance_km, elevation_m,
               time, pi_category, rank, rank_gender, total_ranked, is_dnf, country
@@ -152,7 +154,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
   - `efforts` — best efforts for `EFFORT_DISTANCES` (400 m … marathon) as JSONB (v3);
   - `best_1k_sec` / `best_5k_sec` / `best_10k_sec` / `best_hm_sec` — fastest sliding window over `distance` + `time` (`best_efforts`), start interpolated inside the sample interval. Short stops (≤30 s between samples) count; longer gaps (paused recording) are cut out; segments faster than 8 m/s are GPS jumps and add no distance. NULL when the run is shorter than the distance.
 - `streams_fetched_at` marks processed rows (including runs with no streams); `streams_version` says what they contain (`STREAMS_VERSION`: 1 = histogram + GAP, 2 = + best efforts, 3 = + metres per bpm, decoupling, 400 m–marathon efforts). Rows below the current version are re-processed in the same batch/budget — bump it whenever the analysis gains an output. No extra Strava requests: it's the same one streams call per run.
-- HR zone bounds (`api/_zones.py`): Garmin's own zones (`/biometric-service/heartRateZones`, stored in `garmin_metrics.hr_zones` by `sync_garmin`, running entry preferred) → else derived from `lt_hr` (Friel %LTHR: 85/90/95/100) → else `DEFAULT_BOUNDS`. Returned as `hr_zones` by `/api/stats?hr=1`; `HR_ZONES` in `src/constants.tsx` only supplies labels/colours and the fallback.
+- HR zone bounds (`api/_zones.py`): the athlete's own zones (`athlete_zones`, migration 024, seeded with the TrainingPeaks zones: LTHR 173, Z2 Endurance 140–156; edited in the "Training zones" card on the Efficiency tab; names replace the default labels via `resolvedHrZones`) → Garmin's own zones (`/biometric-service/heartRateZones`, stored in `garmin_metrics.hr_zones` by `sync_garmin`, running entry preferred) → else derived from `lt_hr` (Friel %LTHR: 85/90/95/100) → else `DEFAULT_BOUNDS`. Returned as `hr_zones` by `/api/stats?hr=1`, next to `zones` (pace / power zones, reference only — no power data is stored); `HR_ZONES` in `src/constants.tsx` only supplies labels/colours and the fallback.
 - `/api/stats` includes `hr_hist` (with `m`) and `efforts` only with `?hr=1` (History / Efficiency / Performance) to keep the all-time payload small; light per-run fields (`gap_sec`, `start_local`, `cadence`, `temp_c`, `hr_drift`) are always there. Its ETag covers `streams_fetched_at` and `weather_fetched_at` too.
 
 ## Workout types (Health + Gear)

@@ -36,3 +36,63 @@ def test_resolve_order_garmin_then_lthr_then_default():
     assert resolve_zones(garmin, 172) == {"source": "garmin", "bounds": [140, 150, 160, 170], "lthr": 172}
     assert resolve_zones(None, 172) == {"source": "lthr", "bounds": [146, 155, 163, 172], "lthr": 172}
     assert resolve_zones({"bounds": "junk"}, None) == {"source": "default", "bounds": DEFAULT_BOUNDS, "lthr": None}
+
+
+# ── Athlete's own zones (athlete_zones) ─────────────────────────────────────
+import pytest
+
+from _zones import validate_custom_zones, zones_payload
+
+TP = {
+    "source": "TrainingPeaks", "lthr": 173,
+    "hr_bounds": [140, 157, 171, 183],
+    "hr_labels": ["Recovery", "Endurance", "Steady state", "Tempo", "Interval"],
+    "threshold_pace_sec": 293, "pace_bounds": [402, 362, 310, 293, 284, 263],
+    "pace_labels": ["Z1", "Z2", "Z3", "Z4", "Z5a", "Z5b", "Z5c"],
+    "threshold_power_w": 342, "power_bounds": [191, 260, 311, 362, 414],
+    "power_labels": None,
+}
+
+
+def test_custom_zones_win_over_garmin():
+    z = resolve_zones({"bounds": [115, 134, 153, 172]}, 172, TP)
+    assert z["source"] == "custom"
+    assert z["bounds"] == [140, 157, 171, 183]
+    assert z["lthr"] == 173 and z["origin"] == "TrainingPeaks"
+    assert z["labels"][1] == "Endurance"
+
+
+def test_invalid_custom_zones_fall_back_to_garmin():
+    z = resolve_zones({"bounds": [115, 134, 153, 172]}, 172, {"hr_bounds": [150, 140, 160, 170]})
+    assert z["source"] == "garmin"
+
+
+def test_validate_accepts_trainingpeaks_zones():
+    assert validate_custom_zones(TP) == TP
+
+
+def test_validate_hr_only_clears_pace_and_power():
+    z = validate_custom_zones({"hr_bounds": [140, 157, 171, 183]})
+    assert z["pace_bounds"] is None and z["power_bounds"] is None and z["hr_labels"] is None
+
+
+@pytest.mark.parametrize("patch", [
+    {"hr_bounds": [140, 157, 171]},
+    {"hr_bounds": [140, 157, 157, 183]},
+    {"pace_bounds": [263, 284, 293, 310, 362, 402]},  # must be slowest first
+    {"pace_bounds": [402, 362, 310]},
+    {"power_bounds": [414, 362, 311, 260, 191]},
+    {"lthr": 400},
+    {"lthr": True},
+    {"hr_labels": ["a", "b"]},
+])
+def test_validate_rejects_bad_input(patch):
+    with pytest.raises(ValueError):
+        validate_custom_zones({**TP, **patch})
+
+
+def test_zones_payload():
+    assert zones_payload(None) is None
+    p = zones_payload({**TP, "updated_at": None})
+    assert p["pace_bounds"] == TP["pace_bounds"] and p["threshold_power_w"] == 342
+    assert p["power_labels"] is None

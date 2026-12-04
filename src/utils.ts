@@ -372,6 +372,45 @@ export function zonesWithBounds<Z extends { max: number }>(zones: Z[], bounds: n
   return zones.map((z, i) => ({ ...z, max: i < bounds.length ? bounds[i] : Infinity }));
 }
 
+/** HR zones with the API's bounds and, for the athlete's own zones, their names ("Z2 Endurance"). */
+export function resolvedHrZones<Z extends { max: number; label: string }>(
+  zones: Z[], info: { bounds: number[]; labels?: string[] } | undefined,
+): Z[] {
+  const withBounds = zonesWithBounds(zones, info?.bounds);
+  const labels = info?.labels;
+  if (!labels || labels.length !== zones.length) return withBounds;
+  return withBounds.map((z, i) => ({ ...z, label: `Z${i + 1} ${labels[i]}` }));
+}
+
+/** "4:53" → 293 sec/km; null when it isn't m:ss. */
+export function parsePace(s: string): number | null {
+  const m = /^\s*(\d{1,2}):([0-5]\d)\s*$/.exec(s);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** "140, 157, 171" → [140, 157, 171]; null if any item isn't a number (or m:ss with `pace`). */
+export function parseNumberList(s: string, pace = false): number[] | null {
+  const parts = s.split(/[,;\s]+/).filter(Boolean);
+  if (!parts.length) return null;
+  const out = parts.map((p) => pace ? parsePace(p) : /^\d+$/.test(p) ? Number(p) : null);
+  return out.every((x) => x !== null) ? (out as number[]) : null;
+}
+
+/** Human-readable range of zone `i` of `n` given exclusive bounds.
+ *  kind "hr"/"power": ascending integers ("140–156", "≥183"); "pace": sec/km, slowest first. */
+export function zoneRangeText(bounds: number[], i: number, kind: "hr" | "power" | "pace"): string {
+  const n = bounds.length + 1;
+  if (kind === "pace") {
+    const p = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    if (i === 0) return `slower than ${p(bounds[0])}`;
+    if (i === n - 1) return `faster than ${p(bounds[n - 2])}`;
+    return `${p(bounds[i - 1])}–${p(bounds[i])}`;
+  }
+  if (i === 0) return kind === "power" ? `0–${bounds[0] - 1}` : `<${bounds[0]}`;
+  if (i === n - 1) return `≥${bounds[n - 2]}`;
+  return `${bounds[i - 1]}–${bounds[i] - 1}`;
+}
+
 // ── Sleep & recovery history (Health tab) ───────────────────────────────
 
 /** Mean of the last `window` non-null values up to and including each index (null until `minCount`). */

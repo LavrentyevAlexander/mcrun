@@ -7,7 +7,10 @@ from urllib.parse import parse_qs, urlparse
 
 import psycopg2.extras
 
-from _db import get_conn, send_error, send_json, verify_read_token
+import json
+
+from _db import BadRequest, get_conn, read_json_body, send_error, send_json, verify_read_token, verify_token
+from _zones import validate_custom_zones
 
 
 MAX_DAYS = 730
@@ -116,5 +119,42 @@ class handler(BaseHTTPRequestHandler):
                 "synced_at": row["synced_at"],
             })
 
+        except Exception as e:
+            send_error(self, e)
+
+    def do_PUT(self):
+        """?zones=1 → save the athlete's own training zones (athlete_zones).
+
+        Lives here, not in its own file, because of the 12-function cap.
+        """
+        try:
+            verify_token(self.headers)
+            if parse_qs(urlparse(self.path).query).get("zones", [None])[0] != "1":
+                return send_json(self, 404, {"error": "Not found"})
+            try:
+                z = validate_custom_zones(read_json_body(self))
+            except ValueError as e:
+                raise BadRequest(str(e))
+            cols = ["source", "lthr", "hr_bounds", "hr_labels", "threshold_pace_sec", "pace_bounds",
+                    "pace_labels", "threshold_power_w", "power_bounds", "power_labels"]
+            json_cols = {"hr_bounds", "hr_labels", "pace_bounds", "pace_labels", "power_bounds", "power_labels"}
+            vals = [json.dumps(z[c]) if c in json_cols and z[c] is not None else z[c] for c in cols]
+            with get_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"""
+                        INSERT INTO athlete_zones (id, {", ".join(cols)}, updated_at)
+                        VALUES (1, {", ".join(["%s"] * len(cols))}, NOW())
+                        ON CONFLICT (id) DO UPDATE SET
+                            {", ".join(f"{c} = EXCLUDED.{c}" for c in cols)}, updated_at = NOW()
+                        """,
+                        vals,
+                    )
+                conn.commit()
+            send_json(self, 200, {"ok": True})
+        except PermissionError as e:
+            send_json(self, 401, {"error": str(e)})
+        except BadRequest as e:
+            send_json(self, 400, {"error": str(e)})
         except Exception as e:
             send_error(self, e)

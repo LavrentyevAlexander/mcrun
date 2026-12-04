@@ -3,7 +3,7 @@ import {
   formatDuration, ordinal, periodStart, paginate, friendlyError, localDateStr, defaultDate, isTokenExpired,
   weekStart, monthToDate, weeklyKm, weekVsAverage, cumulativeYearKm, gearForecast, parseTimeStr, riegel,
   workoutType, planStatus, weekAdherence, trainingLoadSeries, CTL_TAU, ATL_TAU,
-  zoneSeconds, weeklyZoneSeconds, zonesWithBounds,
+  zoneSeconds, weeklyZoneSeconds, zonesWithBounds, resolvedHrZones, parsePace, parseNumberList, zoneRangeText,
   rollingMean, baselineBand, sleepSummary, clockMinutesFrom18, heavyDays, planKnown, monthlyVsLastYear, classifyRun, gearKmByType, raceDates,
 } from "./utils";
 
@@ -465,5 +465,31 @@ describe("paginate", () => {
   it("clamps out-of-range pages and handles an empty list", () => {
     expect(paginate(rows, 9, 25).page).toBe(2);
     expect(paginate([], 0, 25)).toEqual({ items: [], page: 0, pages: 1 });
+  });
+});
+
+describe("athlete zones helpers", () => {
+  it("parses paces and lists", () => {
+    expect(parsePace("4:53")).toBe(293);
+    expect(parsePace("4:5")).toBeNull();
+    expect(parseNumberList("140, 157,171 183")).toEqual([140, 157, 171, 183]);
+    expect(parseNumberList("6:42, 6:02", true)).toEqual([402, 362]);
+    expect(parseNumberList("140, x")).toBeNull();
+    expect(parseNumberList("  ")).toBeNull();
+  });
+
+  it("formats zone ranges", () => {
+    const hr = [140, 157, 171, 183];
+    expect([0, 1, 4].map((i) => zoneRangeText(hr, i, "hr"))).toEqual(["<140", "140–156", "≥183"]);
+    const pace = [402, 362, 310, 293, 284, 263];
+    expect([0, 1, 6].map((i) => zoneRangeText(pace, i, "pace"))).toEqual(["slower than 6:42", "6:42–6:02", "faster than 4:23"]);
+    expect([0, 5].map((i) => zoneRangeText([191, 260, 311, 362, 414], i, "power"))).toEqual(["0–190", "≥414"]);
+  });
+
+  it("applies custom names and bounds to HR zones", () => {
+    const base = [{ label: "Z1 A", max: 1 }, { label: "Z2 B", max: 2 }, { label: "Z3 C", max: Infinity }];
+    expect(resolvedHrZones(base, { bounds: [140, 157], labels: ["Recovery", "Endurance", "Tempo"] }))
+      .toEqual([{ label: "Z1 Recovery", max: 140 }, { label: "Z2 Endurance", max: 157 }, { label: "Z3 Tempo", max: Infinity }]);
+    expect(resolvedHrZones(base, { bounds: [140, 157] })[1]).toEqual({ label: "Z2 B", max: 157 });
   });
 });
