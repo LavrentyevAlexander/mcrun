@@ -999,6 +999,85 @@
   font-size: var(--fs-md);
 }
 
+.runs-summary-period {
+  color: var(--clr-heading);
+  font-weight: 600;
+}
+
+/* History: period chips (summaries) + CSV export */
+.runs-controls {
+  justify-content: space-between;
+}
+
+.period-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.period-chip {
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid var(--clr-border-strong);
+  color: var(--clr-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.period-chip:hover:not(:disabled) {
+  background: var(--hover-wash);
+  color: var(--clr-text);
+}
+
+.period-chip.active,
+.period-chip.active:hover:not(:disabled) {
+  background: var(--tint-brand);
+  border-color: transparent;
+  color: var(--clr-brand-text);
+}
+
+.button-link.button-link--quiet,
+.button-link.button-link--quiet:hover {
+  background: transparent;
+  color: var(--clr-muted);
+  border: 1px solid var(--clr-border-strong);
+  font-size: var(--fs-sm);
+}
+
+.button-link.button-link--quiet:hover {
+  color: var(--clr-text);
+}
+
+/* History table pager */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.pager button {
+  padding: 0.35rem 0.8rem;
+  background: var(--clr-surface);
+  color: var(--clr-text);
+  border: 1px solid var(--clr-border-strong);
+  font-size: var(--fs-sm);
+}
+
+.pager button:hover:not(:disabled) {
+  background: var(--clr-surface-2);
+}
+
+.pager-info {
+  min-width: 8rem;
+  text-align: center;
+  color: var(--clr-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ════════════════════════════════════════
    Buttons
    ════════════════════════════════════════ */
@@ -1031,6 +1110,7 @@ button:hover:not(:disabled), .button-link:hover {
    Tables
    ════════════════════════════════════════ */
 .table-wrap {
+  scroll-margin-top: calc(var(--nav-h) + 3.5rem);   /* clear the sticky navbar + sub-tabs */
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }

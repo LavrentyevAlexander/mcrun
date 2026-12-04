@@ -1,5 +1,7 @@
+import { useMemo, useRef, useState } from "react";
 import type { StatsResponse } from "../../types";
-import { formatDuration, localDateStr, weeklyZoneSeconds, zoneSeconds, zonesWithBounds } from "../../utils";
+import { formatDuration, localDateStr, paginate, periodStart, weeklyZoneSeconds, zoneSeconds, zonesWithBounds } from "../../utils";
+import type { RunsPeriod } from "../../utils";
 import { HR_ZONES } from "../../constants";
 import Skeleton from "../Skeleton";
 
@@ -24,55 +26,66 @@ function fmtHours(sec: number): string {
   return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
 }
 
+const PAGE_SIZE = 25;
+
+const PERIODS: { id: RunsPeriod; label: string; title: string }[] = [
+  { id: "4w",   label: "4 weeks",  title: "Last 4 weeks" },
+  { id: "3m",   label: "3 months", title: "Last 3 months" },
+  { id: "year", label: "Year",     title: "This year" },
+  { id: "all",  label: "All",      title: "All time" },
+];
+
+/** Recent average relative effort for each run: the mean of the other runs in
+ *  the previous 28 days (≥ 2 of them), else the mean of the whole history. */
+function effortBaselines(activities: StatsResponse["activities"]): Map<number, number | null> {
+  const map = new Map<number, number | null>();
+  const withEffort = activities
+    .filter((a) => a.relative_effort !== null)
+    .map((a) => ({ date: a.date, effort: a.relative_effort as number, strava_id: a.strava_id }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const globalAvg = withEffort.length
+    ? withEffort.reduce((s, x) => s + x.effort, 0) / withEffort.length
+    : null;
+  for (const act of withEffort) {
+    const cutoff = new Date(act.date);
+    cutoff.setDate(cutoff.getDate() - 28);
+    const cut = localDateStr(cutoff);
+    const window = withEffort.filter(
+      (x) => x.strava_id !== act.strava_id && x.date > cut && x.date < act.date
+    );
+    map.set(act.strava_id, window.length >= 2
+      ? window.reduce((s, x) => s + x.effort, 0) / window.length
+      : globalAvg);
+  }
+  return map;
+}
+
 interface RunsTabProps {
   runsData: StatsResponse | null;
   runsLoading: boolean;
   runsError: string;
-  afterDate: string;
-  allTime: boolean;
-  onAfterDateChange: (d: string) => void;
-  onAllTimeChange: (v: boolean) => void;
-  onLoad: () => void;
 }
 
-export default function RunsTab({
-  runsData,
-  runsLoading,
-  runsError,
-  afterDate,
-  allTime,
-  onAfterDateChange,
-  onAllTimeChange,
-  onLoad,
-}: RunsTabProps) {
-  const totalKm = runsData ? runsData.activities.reduce((sum, a) => sum + a.km, 0) : 0;
-  const totalSec = runsData ? runsData.activities.reduce((sum, a) => sum + a.elapsed_sec, 0) : 0;
-  const sortedActivities = runsData ? [...runsData.activities].sort((a, b) => b.date.localeCompare(a.date)) : [];
+export default function RunsTab({ runsData, runsLoading, runsError }: RunsTabProps) {
+  const [period, setPeriod] = useState<RunsPeriod>("3m");
+  const [page, setPage] = useState(0);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const goPage = (p: number) => {
+    setPage(p);
+    tableRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
 
-  const effortAvgMap = new Map<number, number | null>();
-  if (runsData) {
-    const withEffort = runsData.activities
-      .filter((a) => a.relative_effort !== null)
-      .map((a) => ({ date: a.date, effort: a.relative_effort as number, strava_id: a.strava_id }))
-      .sort((a, b) => a.date.localeCompare(b.date));
+  const all = runsData?.activities ?? [];
+  const sortedActivities = useMemo(() => [...all].sort((a, b) => b.date.localeCompare(a.date)), [all]);
+  const effortAvgMap = useMemo(() => effortBaselines(all), [all]);
 
-    const globalAvg = withEffort.length
-      ? withEffort.reduce((s, x) => s + x.effort, 0) / withEffort.length
-      : null;
-
-    for (const act of withEffort) {
-      const d = new Date(act.date);
-      const cutoff = new Date(d);
-      cutoff.setDate(cutoff.getDate() - 28);
-      const window = withEffort.filter(
-        (x) => x.strava_id !== act.strava_id && x.date > localDateStr(cutoff) && x.date < act.date
-      );
-      const avg = window.length >= 2
-        ? window.reduce((s, x) => s + x.effort, 0) / window.length
-        : globalAvg;
-      effortAvgMap.set(act.strava_id, avg);
-    }
-  }
+  // Summaries (totals, HR zones) cover the chosen period; the table is the whole history.
+  const from = periodStart(period, new Date());
+  const inPeriod = from ? all.filter((a) => a.date >= from) : all;
+  const periodTitle = PERIODS.find((p) => p.id === period)!.title;
+  const totalKm = inPeriod.reduce((sum, a) => sum + a.km, 0);
+  const totalSec = inPeriod.reduce((sum, a) => sum + a.elapsed_sec, 0);
+  const pageData = paginate(sortedActivities, page, PAGE_SIZE);
 
   // Zone bounds come from Garmin (custom zones or lactate threshold) via the API.
   const zones = zonesWithBounds(HR_ZONES, runsData?.hr_zones?.bounds);
@@ -91,8 +104,8 @@ export default function RunsTab({
   const zoneSec = zones.map(() => 0);
   const zoneCounts = zones.map(() => 0);
   let runsWithHist = 0, runsWithAvgHr = 0;
-  if (runsData) {
-    for (const a of runsData.activities) {
+  {
+    for (const a of inPeriod) {
       if (a.hr_hist) {
         runsWithHist++;
         zoneSeconds(a.hr_hist, zones).forEach((v, i) => { zoneSec[i] += v; });
@@ -108,36 +121,26 @@ export default function RunsTab({
   const zoneValues = useTime ? zoneSec : zoneCounts;
   const zoneTotal = zoneValues.reduce((a, b) => a + b, 0) || 1;
   const easyPct = Math.round((zoneSec.slice(0, EASY_ZONES).reduce((a, b) => a + b, 0) / (zoneSec.reduce((a, b) => a + b, 0) || 1)) * 100);
-  const weeklyZones = runsData ? weeklyZoneSeconds(runsData.activities, zones).slice(-WEEKS_SHOWN) : [];
+  const weeklyZones = weeklyZoneSeconds(all, zones).slice(-WEEKS_SHOWN);
 
 
 
   return (
     <>
-      <div className="controls">
-        <label>
-          Start date:
-          <input
-            type="date"
-            value={afterDate}
-            onChange={(e) => onAfterDateChange(e.target.value)}
-            disabled={allTime}
-          />
-        </label>
-        <label className="all-time-label">
-          <input
-            type="checkbox"
-            checked={allTime}
-            onChange={(e) => onAllTimeChange(e.target.checked)}
-          />
-          All time
-        </label>
-        <button onClick={onLoad} disabled={runsLoading}>
-          {runsLoading ? "Loading…" : "Load"}
-        </button>
+      <div className="controls runs-controls">
+        <div className="period-chips" role="group" aria-label="Summary period">
+          {PERIODS.map((p) => (
+            <button key={p.id} type="button"
+              className={`period-chip${period === p.id ? " active" : ""}`}
+              aria-pressed={period === p.id}
+              onClick={() => setPeriod(p.id)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
         {runsData && (
-          <a className="button-link" href={`/api/stats?after_date=${allTime ? "1970-01-01" : afterDate}&format=csv`}
-            download="activities.csv" title="Download CSV">
+          <a className="button-link button-link--quiet" href="/api/stats?after_date=1970-01-01&format=csv"
+            download="activities.csv" title="Download every run as CSV">
             Export CSV
           </a>
         )}
@@ -147,7 +150,8 @@ export default function RunsTab({
       {runsData && (
         <>
           <p className="runs-summary">
-            {totalKm.toFixed(2)} km &mdash; {formatDuration(totalSec)}
+            <span className="runs-summary-period">{periodTitle}:</span>{" "}
+            {inPeriod.length} runs · {totalKm.toFixed(1)} km · {formatDuration(totalSec)}
           </p>
 
           {(useTime || runsWithAvgHr > 0) && (
@@ -186,9 +190,9 @@ export default function RunsTab({
                   </span>
                 </p>
               )}
-              {useTime && runsWithHist < runsData.activities.length && (
+              {useTime && runsWithHist < inPeriod.length && (
                 <p className="hr-zones-note">
-                  {runsData.activities.length - runsWithHist} runs not analysed yet — HR streams are backfilled a few per hourly sync.
+                  {inPeriod.length - runsWithHist} runs not analysed yet — HR streams are backfilled a few per hourly sync.
                 </p>
               )}
 
@@ -216,7 +220,7 @@ export default function RunsTab({
             </div>
           )}
 
-          <div className="table-wrap">
+          <div className="table-wrap" ref={tableRef}>
             <table>
               <thead>
                 <tr>
@@ -233,8 +237,8 @@ export default function RunsTab({
                 </tr>
               </thead>
               <tbody>
-                {sortedActivities.map((a, i) => (
-                  <tr key={i}>
+                {pageData.items.map((a) => (
+                  <tr key={a.strava_id}>
                     <td data-label="Date">{a.date.split("-").reverse().join(".")}</td>
                     <td data-label="Name">
                       <a href={`https://www.strava.com/activities/${a.strava_id}`} target="_blank" rel="noopener noreferrer">
@@ -262,6 +266,17 @@ export default function RunsTab({
               </tbody>
             </table>
           </div>
+          {pageData.pages > 1 && (
+            <nav className="pager" aria-label="Runs pages">
+              <button type="button" onClick={() => goPage(0)} disabled={pageData.page === 0} aria-label="First page">«</button>
+              <button type="button" onClick={() => goPage(pageData.page - 1)} disabled={pageData.page === 0}>Newer</button>
+              <span className="pager-info">
+                {pageData.page * PAGE_SIZE + 1}–{pageData.page * PAGE_SIZE + pageData.items.length} of {sortedActivities.length}
+              </span>
+              <button type="button" onClick={() => goPage(pageData.page + 1)} disabled={pageData.page >= pageData.pages - 1}>Older</button>
+              <button type="button" onClick={() => goPage(pageData.pages - 1)} disabled={pageData.page >= pageData.pages - 1} aria-label="Last page">»</button>
+            </nav>
+          )}
         </>
       )}
     </>
