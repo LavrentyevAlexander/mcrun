@@ -1,4 +1,4 @@
-import { FaArrowsRotate, FaRightFromBracket, FaSun, FaMoon } from "react-icons/fa6";
+import { FaArrowsRotate, FaClockRotateLeft, FaRightFromBracket, FaSun, FaMoon } from "react-icons/fa6";
 
 interface DrawerProps {
   open: boolean;
@@ -8,6 +8,7 @@ interface DrawerProps {
   onToggleTheme: () => void;
   onClose: () => void;
   onSync: (source: "strava" | "garmin") => void;
+  onFullResync: () => void;
   onLogout: () => void;
   syncLabel: (src: "strava" | "garmin") => string;
 }
@@ -21,6 +22,7 @@ export default function Drawer({
   onToggleTheme,
   onClose,
   onSync,
+  onFullResync,
   onLogout,
   syncLabel,
 }: DrawerProps) {
@@ -54,6 +56,12 @@ export default function Drawer({
             {syncLabel(src)}
           </button>
         ))}
+        <button className="drawer-item" disabled={syncLoading["strava"] || syncLoading["strava_full"]}
+          onClick={onFullResync}
+          title="Re-read all Strava runs: picks up renamed runs and changed shoes, drops runs deleted in Strava">
+          <FaClockRotateLeft className={syncLoading["strava_full"] ? "spin" : ""} />
+          <span>{syncLoading["strava_full"] ? "Resyncing all runs…" : "Full Strava resync"}</span>
+        </button>
 
         <div className="drawer-divider" />
 

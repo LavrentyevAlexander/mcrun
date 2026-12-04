@@ -228,11 +228,14 @@ export default function App() {
     }
   }
 
-  async function triggerSync(source: "strava" | "garmin") {
-    setSyncLoading((s) => ({ ...s, [source]: true }));
+  /** `full` (Strava only): re-read the whole history so edits to older runs —
+   *  name, shoes — arrive, and runs deleted in Strava disappear. */
+  async function triggerSync(source: "strava" | "garmin", full = false) {
+    const key = full ? "strava_full" : source;
+    setSyncLoading((s) => ({ ...s, [key]: true }));
     setSyncError("");
     try {
-      const res = await fetch(`/api/sync_${source}`, { method: "POST" });
+      const res = await fetch(`/api/sync_${source}${full ? "?full=1" : ""}`, { method: "POST" });
       let json: { error?: string; synced?: number } = {};
       try { json = await res.json(); } catch { /* non-JSON response */ }
       if (handle401(res)) return;
@@ -245,7 +248,7 @@ export default function App() {
     } catch (e: unknown) {
       setSyncError(e instanceof Error ? friendlyError(e.message) : "Sync failed");
     } finally {
-      setSyncLoading((s) => ({ ...s, [source]: false }));
+      setSyncLoading((s) => ({ ...s, [key]: false }));
     }
   }
 
@@ -580,6 +583,7 @@ export default function App() {
         onTabClick={goTab}
         onSettingsToggle={() => setSettingsOpen((o) => !o)}
         onSync={triggerSync}
+        onFullResync={() => triggerSync("strava", true)}
         onLogout={handleLogout}
         syncLabel={syncLabel}
         onLogoClick={() => goTab("home")}
@@ -594,6 +598,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
         onClose={() => setMenuOpen(false)}
         onSync={triggerSync}
+        onFullResync={() => triggerSync("strava", true)}
         onLogout={handleLogout}
         syncLabel={syncLabel}
       />

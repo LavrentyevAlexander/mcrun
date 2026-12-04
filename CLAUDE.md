@@ -122,6 +122,7 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 ## Strava sync notes
 
 - Incremental: only fetches activities newer than `MAX(date) - 3 days`.
+- Two modes. Incremental (default: hourly cron and the "Sync Strava" button): only activities from 3 days before the newest stored run, so edits to older runs don't arrive. Full (`POST /api/sync_strava?full=1`, "Full Strava resync" in the settings menu/drawer): re-reads the whole history, upserts every run (name, shoes, distance…), deletes stored runs Strava no longer returns as a run with shoes (`stale_activity_ids`; aborts instead if Strava returns under half the stored count), and always recomputes training load.
 - Gear is upserted from the athlete's shoe list; `strava_id` is the Strava gear ID (string like `"g12345"`).
 - The shoe list (incl. new 0 km shoes) only comes with the `profile:read_all` scope on `REFRESH_TOKEN`; without it `GET /athlete` is a summary profile, a warning is logged, and a shoe reaches `gear` only once a synced run uses it (`fetch_gear`).
 - `upsert_gear`: a shoe Strava reports for the first time adopts a manual row (`strava_id IS NULL`) with the same name (case/spacing ignored), keeping its photo and `limit_km` instead of creating a duplicate.

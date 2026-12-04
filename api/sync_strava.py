@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
 
 logging.basicConfig(
     level=logging.INFO,
@@ -226,8 +227,35 @@ def upsert_gear(cur, strava_id: str, name: str, total_km: float) -> int:
     return row["id"] if isinstance(row, dict) else row[0]
 
 
-def sync_strava() -> dict:
-    """Core sync logic — called from HTTP handler and cron."""
+# A full resync deletes stored runs Strava no longer returns. If Strava hands
+# back far fewer runs than we hold, something is off (API hiccup, wrong
+# account) — keep the rows rather than wipe the history.
+FULL_RESYNC_MIN_SHARE = 0.5
+
+
+def _is_stored_run(act: dict) -> bool:
+    """Runs the sync stores: type Run with shoes set (same rule as the upsert loop)."""
+    return act.get("type") == "Run" and bool(act.get("gear_id"))
+
+
+def stale_activity_ids(stored_ids, fetched_ids) -> list[int]:
+    """Stored Strava ids missing from a full fetch (deleted in Strava, no longer a
+    run, or shoes removed). Empty when the fetch looks incomplete."""
+    stored, fetched = set(stored_ids), set(fetched_ids)
+    if stored and len(fetched) < len(stored) * FULL_RESYNC_MIN_SHARE:
+        raise RuntimeError(
+            f"Full resync aborted: Strava returned {len(fetched)} runs, database has {len(stored)}"
+        )
+    return sorted(stored - fetched)
+
+
+def sync_strava(full: bool = False) -> dict:
+    """Core sync logic — called from HTTP handler and cron.
+
+    Default: incremental — only activities from 3 days before the newest stored
+    run. ``full=True`` re-reads the whole Strava history so edits to older runs
+    (name, shoes, distance) arrive, deletes runs Strava no longer has, and
+    always recomputes training load."""
     started_at = datetime.now(timezone.utc)
     try:
         token = get_access_token()
@@ -239,7 +267,9 @@ def sync_strava() -> dict:
 
         latest_date = row[0]
         count_before = row[1]
-        if latest_date:
+        if full:
+            after_ts = 0
+        elif latest_date:
             cutoff = latest_date - timedelta(days=3)
             after_ts = int(datetime.combine(cutoff, datetime.min.time()).timestamp())
         else:
@@ -263,13 +293,23 @@ def sync_strava() -> dict:
                     name, total_km = fetch_gear(token, gid)
                     gear_db_ids[gid] = upsert_gear(cur, gid, name, total_km)
 
+                removed = 0
+                if full:
+                    cur.execute("SELECT strava_id FROM activities WHERE strava_id IS NOT NULL")
+                    stale = stale_activity_ids(
+                        [r["strava_id"] for r in cur.fetchall()],
+                        [a["id"] for a in activities if _is_stored_run(a)],
+                    )
+                    if stale:
+                        cur.execute("DELETE FROM activities WHERE strava_id = ANY(%s)", (stale,))
+                        removed = cur.rowcount
+                        logging.info("Full resync: removed %d runs no longer in Strava", removed)
+
                 synced = 0
                 for act in activities:
-                    if act.get("type") != "Run":
+                    if not _is_stored_run(act):
                         continue
-                    gear_id = act.get("gear_id")
-                    if not gear_id:
-                        continue
+                    gear_id = act["gear_id"]
                     cur.execute(
                         """
                         INSERT INTO activities (
@@ -324,7 +364,7 @@ def sync_strava() -> dict:
                 missing_scores = counts["missing"]
             conn.commit()
 
-        needs_recompute = count_after != count_before or missing_scores > 0
+        needs_recompute = full or count_after != count_before or missing_scores > 0
 
         # ── Recompute fitness scores (CTL) ───────────────────────────
         # Runs in a separate connection/transaction so a failure here
@@ -350,8 +390,9 @@ def sync_strava() -> dict:
         except Exception as streams_err:
             logging.warning("Streams analysis failed (activities saved): %s", streams_err)
 
-        logging.info("Strava sync complete: %d activities, %d streams analysed", synced, streams_done)
-        return {"synced": synced, "streams": streams_done}
+        logging.info("Strava sync complete (%s): %d activities, %d removed, %d streams analysed",
+                     "full" if full else "incremental", synced, removed, streams_done)
+        return {"synced": synced, "removed": removed, "full": full, "streams": streams_done}
 
     except Exception as e:
         try:
@@ -374,7 +415,8 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             verify_token(self.headers)
-            result = sync_strava()
+            full = parse_qs(urlparse(self.path).query).get("full", ["0"])[0] in ("1", "true")
+            result = sync_strava(full=full)
             send_json(self, 200, result)
         except PermissionError as e:
             send_json(self, 401, {"error": str(e)})

@@ -1,4 +1,4 @@
-import { FaArrowsRotate, FaBars, FaRightFromBracket, FaSun, FaMoon, FaUser } from "react-icons/fa6";
+import { FaArrowsRotate, FaBars, FaClockRotateLeft, FaRightFromBracket, FaSun, FaMoon, FaUser } from "react-icons/fa6";
 import type { Session, Tab } from "../types";
 import { TAB_META, NAV_GROUPS, NAV_LOGO, NAV_LOGO_DARK, groupForTab } from "../constants";
 
@@ -13,6 +13,7 @@ interface NavbarProps {
   onTabClick: (tab: Tab) => void;
   onSettingsToggle: () => void;
   onSync: (source: "strava" | "garmin") => void;
+  onFullResync: () => void;
   onLogout: () => void;
   syncLabel: (src: "strava" | "garmin") => string;
   onLogoClick: () => void;
@@ -37,6 +38,7 @@ export default function Navbar({
   onTabClick,
   onSettingsToggle,
   onSync,
+  onFullResync,
   onLogout,
   syncLabel,
   onLogoClick,
@@ -105,6 +107,12 @@ export default function Navbar({
                   <span>{syncLabel(src)}</span>
                 </button>
               ))}
+              <button className="profile-action" disabled={syncLoading["strava"] || syncLoading["strava_full"]}
+                onClick={onFullResync}
+                title="Re-read all Strava runs: picks up renamed runs and changed shoes, drops runs deleted in Strava">
+                <FaClockRotateLeft className={syncLoading["strava_full"] ? "spin" : ""} />
+                <span>{syncLoading["strava_full"] ? "Resyncing all runs…" : "Full Strava resync"}</span>
+              </button>
             </div>
           )}
         </div>
