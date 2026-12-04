@@ -4,8 +4,7 @@ import YearlyChart from "../YearlyChart";
 import MonthlyChart from "../MonthlyChart";
 import WeeklyChart from "../WeeklyChart";
 import CumulativeChart from "../CumulativeChart";
-import LoadChart from "../LoadChart";
-import { trainingLoadSeries, weeklyKm } from "../../utils";
+import { weeklyKm } from "../../utils";
 import Skeleton from "../Skeleton";
 
 interface YearlyTabProps {
@@ -15,7 +14,7 @@ interface YearlyTabProps {
 }
 
 export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }: YearlyTabProps) {
-  const [mileageView, setMileageView] = useState<"yearly" | "monthly" | "weekly" | "cumulative" | "load">("yearly");
+  const [mileageView, setMileageView] = useState<"yearly" | "monthly" | "weekly" | "cumulative">("yearly");
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
 
   const yearlyKm: Record<string, number> = {};
@@ -51,10 +50,6 @@ export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }:
                 className={mileageView === "cumulative" ? "active" : ""}
                 onClick={() => setMileageView("cumulative")}
               >Year to date</button>
-              <button
-                className={mileageView === "load" ? "active" : ""}
-                onClick={() => setMileageView("load")}
-              >Load</button>
             </div>
             {mileageView === "monthly" && (
               <div className="year-selector">
@@ -73,12 +68,6 @@ export default function YearlyTab({ allTimeData, allTimeLoading, allTimeError }:
             {mileageView === "monthly" && <MonthlyChart rows={allTimeData.activities} year={selectedYear} />}
             {mileageView === "weekly" && <WeeklyChart data={weeklyKm(allTimeData.activities)} />}
             {mileageView === "cumulative" && <CumulativeChart rows={allTimeData.activities} years={availableYears} />}
-            {mileageView === "load" && (() => {
-              const series = trainingLoadSeries(allTimeData.activities, new Date(), 180);
-              return series.length > 1
-                ? <LoadChart series={series} />
-                : <p className="health-empty">No training-load data yet — run a Strava sync.</p>;
-            })()}
           </div>
         </>
       )}

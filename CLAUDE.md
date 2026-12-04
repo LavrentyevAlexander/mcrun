@@ -59,12 +59,15 @@ The frontend sends no `Authorization` header: same-origin `fetch` carries the se
 | `src/components/`         | Shared UI: `Navbar`, `Drawer`, `Skeleton`, chart components.     |
 | `src/constants.tsx`      | `TAB_META`, `NAV_TABS`, `LOGOS`.                                 |
 | `src/utils.ts`           | Pure helpers (`friendlyError`, `isTokenExpired`, date/format).   |
+| `src/analytics.ts`       | Pure helpers for the Load / Efficiency / Habits / Performance tabs and shoe-wear warnings (tests in `analytics.test.ts`). |
+| `src/components/MiniChart.tsx` | Small SVG `LineChart` / `BarChart` used by the analytics tabs. |
 | `src/App.css`            | All styles. CSS variables defined at `:root` in `src/index.css`. |
 | `api/_db.py`             | Shared DB/auth/request helpers.                                  |
 | `api/_utmb.py`           | UTMB Index + race history sync logic (public UTMB World Series API). Not a deployed endpoint — see note below. |
 | `api/stats.py`           | Main read endpoint — activities + gear summary (+ CSV export).   |
 | `api/records.py`         | GET Garmin personal records (list). `?progression=1` → `{records, progression}`: fastest 1 km / 5 km / 10 km / HM segment per month from `activities.best_*_sec` + the current record. |
-| `api/_streams.py`        | Strava streams → HR histogram, GAP and best efforts, batched backfill. Not a deployed endpoint. |
+| `api/_streams.py`        | Strava streams → HR histogram (+ metres per bpm), GAP, best efforts, aerobic decoupling, batched backfill. Not a deployed endpoint. |
+| `api/_weather.py`        | Air temperature at mid-run from open-meteo (archive / forecast API, no key), batched. Not a deployed endpoint. |
 | `api/gear.py`            | Gear CRUD (POST add, PATCH update). Requires auth.               |
 | `api/competitions.py`    | Competition CRUD. Requires auth.                                 |
 | `api/sync_strava.py`     | Incremental Strava sync + CTL fitness recompute. Requires auth.  |
@@ -88,7 +91,10 @@ activities    id, strava_id, date, name, distance_km, elapsed_sec, moving_sec,
               avg_hr, elevation_m, relative_effort, fitness_score, fitness_delta,
               atl_score, hr_hist_min, hr_hist_sec, gap_sec_per_km,
               best_1k_sec, best_5k_sec, best_10k_sec, best_hm_sec,
-              streams_version, streams_fetched_at, gear_id → gear.id
+              streams_version, streams_fetched_at, gear_id → gear.id,
+              start_local, avg_cadence (spm), start_lat, start_lng,          ← activity list
+              temp_c, weather_fetched_at,                                    ← open-meteo
+              hr_hist_m (grade-adjusted m per bpm), hr_drift_pct, efforts (JSONB {"400": sec, …, "42195": sec})  ← streams v3
 personal_records  label, distance_m, time_sec, date, garmin_activity_id, activity_name
                   (Garmin's current bests only; per-month history comes from activities.best_*_sec)
 garmin_activities garmin_id (PK), date, name, activity_type, distance_km, duration_sec, … —
@@ -110,13 +116,19 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 ## Frontend conventions
 
 - `src/App.tsx` owns **all** state, effects and `fetch` calls. Tab components in `src/components/tabs/` are presentational — they receive data and callbacks as props and never fetch. Keep new data-fetching logic in `App.tsx`; add a component only when a tab needs its own markup.
-- Tabs: `home`, `runs`, `yearly`, `gear`, `health`, `calendar`, `competitions`, `goals`, `records`, `utmb`, each at its own path (`/` for home). Adding a tab requires updating `TAB_META`, the `Tab` type, `TABS` in `src/routes.ts`, a group in `NAV_GROUPS` (`src/constants.tsx`), and the `rewrites` source in `vercel.json`.
-- Navigation (signed in only — signed out there is no menu at all): sections are grouped in `NAV_GROUPS` (Home · Training: History/Calendar/Mileage · Results: Records/Competitions/Goals/UTMB · Health · Gear). Desktop (≥1024px): groups in the top bar; phones/tablets: the same groups in a fixed bottom bar. A group with several sections shows them as sub-tabs (`.subnav`) under the navbar. The desktop burger holds only the theme switch and sync (avatar + sign-out beside it); the mobile hamburger → `Drawer` holds theme, sync and sign out.
+- Tabs: `home`, `runs`, `yearly`, `load`, `efficiency`, `habits`, `gear`, `health`, `calendar`, `competitions`, `goals`, `records`, `performance`, `utmb`, each at its own path (`/` for home). Adding a tab requires updating `TAB_META`, the `Tab` type, `TABS` in `src/routes.ts`, a group in `NAV_GROUPS` (`src/constants.tsx`), and the `rewrites` source in `vercel.json`.
+- Navigation (signed in only — signed out there is no menu at all): sections are grouped in `NAV_GROUPS` (Home · Training: History/Calendar/Mileage/Load/Efficiency/Habits · Results: Records/Performance/Competitions/Goals/UTMB · Health · Gear). Desktop (≥1024px): groups in the top bar; phones/tablets: the same groups in a fixed bottom bar. A group with several sections shows them as sub-tabs (`.subnav`) under the navbar. The desktop burger holds only the theme switch and sync (avatar + sign-out beside it); the mobile hamburger → `Drawer` holds theme, sync and sign out.
 - UI language is English everywhere (Garmin workout names stay as the user typed them). Google button locale is set on `GoogleOAuthProvider`.
 - Home illustrations and the sneaker logo are transparent WebP in `public/img/` (made from the original artwork with a colour-to-alpha pass), so they sit on the page colour in both themes. Use `--clr-brand-fill` (not `--clr-brand`) behind white text — it passes WCAG AA — and `--fs-*` tokens for font sizes.
 - All-time data (gear + yearly chart) is fetched once on mount via `fetchAllTime()` and stored in `allTimeData`. The History (runs) tab fetches the whole history once with HR data (`/api/stats?after_date=1970-01-01&hr=1`): the table pages through it (25 per page, `paginate`), period chips (4 weeks / 3 months / year / all, `periodStart`) only scope the totals and HR-zone summary, and effort colours compare each run with the previous 28 days of the full history.
 - Error messages go through `friendlyError()` before being shown to the user. Each tab has its own `*Error` state — never reuse another tab's error setter.
 - Nothing with data is fetched or rendered until `/api/auth/me` says signed in; signed out, `HomeTab` gets `signedIn={false}` and renders no summary. A 401 from any call → `/login?next=<current path>`; after sign-in the page reloads at `next`.
+- Analytics tabs (pure maths in `src/analytics.ts`):
+  - **Load** (`allTimeData`): CTL/ATL/TSB (`LoadChart`, moved here from Mileage), ACWR = 7-day ÷ 28-day average daily relative effort (warning > 1.3, high > 1.5), Foster weekly monotony (high > 2).
+  - **Efficiency** (`runsData`, HR data): pace at Z2 per week from `hr_hist.sec`/`hr_hist.m` with the resolved zone bounds, aerobic decoupling of steady 60 min+ runs (no races/intervals; good < 5 %), GAP table for trail runs (`runFlags().trail`).
+  - **Habits** (`allTimeData`): weekday × start-hour heatmap (`start_local`), monthly cadence and stride (distance ÷ steps), pace vs air temperature for easy runs in 5 °C bands.
+  - **Performance** (`runsData` + `garminMetrics`): best-efforts curve 400 m–marathon (all time vs last 90 days), Riegel race predictions from the closest 5 km+ effort of the last 90 days (next to Garmin's), this block (4/8/12 weeks) vs the same dates a year earlier.
+  - Shoe wear: active shoes (run in the last 60 days) at 600–800 km get a "check" warning, 800 km+ "replace" (Gear tab + Home shoes card), independent of `limit_km`.
 - `/api/stats` `race_days` (past competitions, date + name) feeds run classification next to the `competitions` list; with the whole API behind sign-in it's no longer a public slice, but keep it to date + name.
 
 ## Strava sync notes
@@ -129,14 +141,19 @@ Migrations are in `migrations/`, applied in filename order by `migrations/run.sh
 - Manually added gear has `strava_id = NULL` (allowed after migration 003).
 - The training-load recompute (`_recompute_fitness`) re-fetches the full Strava history, so it only runs when the activity count grew or some rows lack `fitness_score`/`atl_score` — not on every no-op cron tick. It stores end-of-day CTL (`fitness_score`, τ=42) and ATL (`atl_score`, τ=7) per activity via the pure `_load_series`; form (TSB = CTL − ATL) and rest-day decay are derived on the client (`trainingLoadSeries`, taus must match).
 - All outbound `requests` calls pass `timeout=30`.
-- Order inside `sync_strava()`: activities + gear upsert → training-load recompute (only when needed) → stream analysis.
+- Order inside `sync_strava()`: activities + gear upsert → training-load recompute (only when needed) → stream analysis → weather.
+- The activity upsert also stores `start_local`, `avg_cadence` (Strava's one-foot cadence × 2) and the start point (`run_extras`). Rows synced before migration 023 get them from one "Full Strava resync". A changed start time/point resets `weather_fetched_at`.
+- Weather (`api/_weather.py`, after streams): ≤25 runs per sync in ~5 s, newest first, temperature at the mid-run hour for the start point. ERA5 archive for runs ≥6 days old, forecast API (recent past) otherwise; a run whose hour isn't published yet stays pending (given up after 14 days). Runs without a start point are marked done with no temperature.
 - Stream analysis (`api/_streams.py`, called at the end of `sync_strava()`): one Strava streams request per run, so each sync processes ≤15 runs within an ~8 s budget (newest first) and stops on HTTP 429. Results:
   - `hr_hist_min` + `hr_hist_sec` — moving seconds per bpm; zones in `HR_ZONES` (`src/constants.tsx`) are applied on the client;
   - `gap_sec_per_km` — Minetti energy-cost model over `grade_smooth` (Strava's public API has no GAP stream);
+  - `hr_hist_m` — grade-adjusted metres per bpm, parallel to `hr_hist_sec`, so pace at any HR band = seconds ÷ metres (v3);
+  - `hr_drift_pct` — aerobic decoupling: grade-adjusted speed per heartbeat, first vs second half after a 10-min warm-up; only runs with 40+ min after warm-up (v3);
+  - `efforts` — best efforts for `EFFORT_DISTANCES` (400 m … marathon) as JSONB (v3);
   - `best_1k_sec` / `best_5k_sec` / `best_10k_sec` / `best_hm_sec` — fastest sliding window over `distance` + `time` (`best_efforts`), start interpolated inside the sample interval. Short stops (≤30 s between samples) count; longer gaps (paused recording) are cut out; segments faster than 8 m/s are GPS jumps and add no distance. NULL when the run is shorter than the distance.
-- `streams_fetched_at` marks processed rows (including runs with no streams); `streams_version` says what they contain (`STREAMS_VERSION`: 1 = histogram + GAP, 2 = + best efforts). Rows below the current version are re-processed in the same batch/budget — bump it whenever the analysis gains an output. No extra Strava requests: it's the same one streams call per run.
+- `streams_fetched_at` marks processed rows (including runs with no streams); `streams_version` says what they contain (`STREAMS_VERSION`: 1 = histogram + GAP, 2 = + best efforts, 3 = + metres per bpm, decoupling, 400 m–marathon efforts). Rows below the current version are re-processed in the same batch/budget — bump it whenever the analysis gains an output. No extra Strava requests: it's the same one streams call per run.
 - HR zone bounds (`api/_zones.py`): Garmin's own zones (`/biometric-service/heartRateZones`, stored in `garmin_metrics.hr_zones` by `sync_garmin`, running entry preferred) → else derived from `lt_hr` (Friel %LTHR: 85/90/95/100) → else `DEFAULT_BOUNDS`. Returned as `hr_zones` by `/api/stats?hr=1`; `HR_ZONES` in `src/constants.tsx` only supplies labels/colours and the fallback.
-- `/api/stats` includes `hr_hist` only with `?hr=1` (Runs tab) to keep the all-time payload small; its ETag covers `streams_fetched_at` too.
+- `/api/stats` includes `hr_hist` (with `m`) and `efforts` only with `?hr=1` (History / Efficiency / Performance) to keep the all-time payload small; light per-run fields (`gap_sec`, `start_local`, `cadence`, `temp_c`, `hr_drift`) are always there. Its ETag covers `streams_fetched_at` and `weather_fetched_at` too.
 
 ## Workout types (Health + Gear)
 

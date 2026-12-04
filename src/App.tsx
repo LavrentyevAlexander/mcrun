@@ -15,6 +15,10 @@ import GearTab from "./components/tabs/GearTab";
 import CompetitionsTab from "./components/tabs/CompetitionsTab";
 import GoalsTab from "./components/tabs/GoalsTab";
 import UtmbTab from "./components/tabs/UtmbTab";
+import LoadTab from "./components/tabs/LoadTab";
+import EfficiencyTab from "./components/tabs/EfficiencyTab";
+import HabitsTab from "./components/tabs/HabitsTab";
+import PerformanceTab from "./components/tabs/PerformanceTab";
 import Drawer from "./components/Drawer";
 import Navbar from "./components/Navbar";
 import LoginPage from "./components/LoginPage";
@@ -241,7 +245,10 @@ export default function App() {
       await fetchSyncStatus();
       // Refresh data after sync
       fetchAllTime();
-      if (source === "strava") { setRunsData(null); if (activeTab === "runs") fetchRuns(); }
+      if (source === "strava") {
+        setRunsData(null);
+        if (activeTab === "runs" || activeTab === "efficiency" || activeTab === "performance") fetchRuns();
+      }
       if (source === "garmin") { setRecords(null); fetchGarminMetrics(); fetchHealthHistory(); }
     } catch (e: unknown) {
       setSyncError(e instanceof Error ? friendlyError(e.message) : "Sync failed");
@@ -519,11 +526,14 @@ export default function App() {
     if (initializedTabs.current.has(tab)) return;
     initializedTabs.current.add(tab);
 
-    if (tab === "runs" && !runsData && !runsLoading) fetchRuns();
+    // History, Efficiency and Performance share the full history with HR data.
+    if ((tab === "runs" || tab === "efficiency" || tab === "performance") && !runsData && !runsLoading) fetchRuns();
     if (tab === "records") fetchRecords();
     if (tab === "goals") fetchGoals();
     if (tab === "calendar") fetchCalendarEvents();
     if (tab === "competitions") fetchCompetitions();
+    // Race dates keep races out of the efficiency / temperature analysis.
+    if ((tab === "efficiency" || tab === "habits") && !competitions && !competitionsLoading) fetchCompetitions();
     if (tab === "health") {
       fetchHealthHistory();
       // Race dates mark hard days on the recovery chart.
@@ -644,6 +654,20 @@ export default function App() {
           {/* ── YEARLY ── */}
           {activeTab === "yearly" && (
             <YearlyTab allTimeData={allTimeData} allTimeLoading={allTimeLoading} allTimeError={allTimeError} />
+          )}
+
+          {/* ── LOAD / EFFICIENCY / HABITS / PERFORMANCE ── */}
+          {activeTab === "load" && (
+            <LoadTab allTimeData={allTimeData} allTimeLoading={allTimeLoading} allTimeError={allTimeError} />
+          )}
+          {activeTab === "efficiency" && (
+            <EfficiencyTab runsData={runsData} runsLoading={runsLoading} runsError={runsError} competitions={competitions} />
+          )}
+          {activeTab === "habits" && (
+            <HabitsTab allTimeData={allTimeData} allTimeLoading={allTimeLoading} allTimeError={allTimeError} competitions={competitions} />
+          )}
+          {activeTab === "performance" && (
+            <PerformanceTab runsData={runsData} runsLoading={runsLoading} runsError={runsError} garminMetrics={garminMetrics} />
           )}
 
           {/* ── RECORDS ── */}

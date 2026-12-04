@@ -1,7 +1,10 @@
 """Tests for stream analysis in api/_streams.py (HR histogram, GAP)."""
 import pytest
 
-from _streams import STREAMS_VERSION, best_efforts, gap_pace, hr_histogram, minetti_cost
+import json
+
+from _streams import (EFFORT_DISTANCES, STREAMS_VERSION, aerobic_decoupling, best_efforts, gap_pace,
+                      hr_histogram, hr_profile, minetti_cost)
 
 
 def _steady(n, dt=1, hr=None, speed=3.0, grade=0.0, moving=True):
@@ -116,11 +119,14 @@ def test_sync_streams_stops_on_rate_limit(monkeypatch):
     assert _streams.sync_streams(conn, "tok") == 1
     assert len(calls) == 2  # third activity never requested
     updates = [p for sql, p in conn.sql if sql.startswith("UPDATE")]
-    # (hist_min, hist_sec, gap, best 1k/5k/10k/HM, streams_version, id)
+    # (hist_min, hist_sec, gap, best 1k/5k/10k/HM, hist_m, drift, efforts, streams_version, id)
     assert updates[0][0] == 150 and updates[0][-1] == 1
     assert updates[0][3] == pytest.approx(1000 / 3.0, abs=0.1)  # 2.1 km at 3 m/s → 1 km best only
     assert updates[0][4:7] == (None, None, None)
-    assert updates[0][7] == STREAMS_VERSION
+    assert updates[0][7] == [pytest.approx(2097, abs=1)]  # all metres at 150 bpm
+    assert updates[0][8] is None  # 11.6 min: too short for decoupling
+    assert set(json.loads(updates[0][9])) == {"400", "800", "1000", "1609"}
+    assert updates[0][10] == STREAMS_VERSION
 
 
 def test_sync_streams_marks_activity_without_streams(monkeypatch):
@@ -129,7 +135,7 @@ def test_sync_streams_marks_activity_without_streams(monkeypatch):
     conn = _Conn([(7, 777)])
     assert _streams.sync_streams(conn, "tok") == 1
     updates = [p for sql, p in conn.sql if sql.startswith("UPDATE")]
-    assert updates == [(None, None, None, None, None, None, None, STREAMS_VERSION, 7)]
+    assert updates == [(None, None, None, None, None, None, None, None, None, None, STREAMS_VERSION, 7)]
 
 
 def test_sync_streams_also_picks_rows_from_older_streams_version(monkeypatch):
@@ -139,7 +145,7 @@ def test_sync_streams_also_picks_rows_from_older_streams_version(monkeypatch):
     _streams.sync_streams(conn, "tok")
     select_sql, params = conn.sql[0]
     assert "streams_fetched_at IS NULL OR streams_version < %s" in select_sql
-    assert params[0] == STREAMS_VERSION == 2
+    assert params[0] == STREAMS_VERSION == 3
 
 
 # ── best efforts (sliding window over distance + time) ──────────────────
@@ -210,3 +216,38 @@ def test_best_efforts_omits_distances_longer_than_the_run():
     assert set(best_efforts(_track([(1300, 1000 / 240)]))) == {1000, 5000}
     assert best_efforts(_track([(100, 3.0)])) == {}
     assert best_efforts({}) == {}
+
+
+# ── v3: metres per bpm, aerobic decoupling, long best efforts ──────────
+
+def test_hr_profile_metres_per_bpm_are_grade_adjusted():
+    flat = hr_profile(_steady(101, hr=140, speed=3.0))
+    assert flat[0] == 140 and flat[1] == [100] and flat[2] == [pytest.approx(300)]
+    uphill = hr_profile(_steady(101, hr=140, speed=3.0, grade=8))
+    assert uphill[2][0] > 300  # climbing counts as more flat-equivalent metres
+
+
+def test_hr_profile_without_grade_uses_raw_distance():
+    s = _steady(11, hr=150, speed=2.0)
+    del s["grade_smooth"]
+    assert hr_profile(s) == (150, [10], [pytest.approx(20)])
+
+
+def test_decoupling_zero_when_steady_and_positive_when_hr_drifts():
+    n = 70 * 60
+    assert aerobic_decoupling(_steady(n, hr=140, speed=3.0)) == pytest.approx(0, abs=0.01)
+    drifting = [140 if i < n * 0.55 else 150 for i in range(n)]
+    d = aerobic_decoupling(_steady(n, hr=drifting, speed=3.0))
+    assert 4 < d < 8  # same pace, ~7 % more beats in the second half
+
+
+def test_decoupling_none_for_short_runs_or_no_hr():
+    assert aerobic_decoupling(_steady(45 * 60, hr=140)) is None  # 35 min after warm-up
+    assert aerobic_decoupling(_steady(70 * 60)) is None
+
+
+def test_best_efforts_full_curve_includes_marathon():
+    s = _track([(3 * 3600, 42195 / (3 * 3600) * 1.01)])
+    out = best_efforts(s, EFFORT_DISTANCES)
+    assert set(out) == set(EFFORT_DISTANCES)
+    assert out[400] < out[800] < out[1609] < out[42195] <= 3 * 3600

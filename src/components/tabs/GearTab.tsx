@@ -3,6 +3,26 @@ import type { Competition, StatsResponse } from "../../types";
 import Skeleton from "../Skeleton";
 import { gearForecast, gearKmByType, raceDates, RUN_TYPES, type RunType } from "../../utils";
 import { NAV_LOGO } from "../../constants";
+import { SHOE_ACTIVE_DAYS, SHOE_CHECK_KM, SHOE_REPLACE_KM, shoeWarnings } from "../../analytics";
+
+/** Active shoes past SHOE_CHECK_KM: a warning per pair. */
+function ShoeWearAlerts({ allTimeData }: { allTimeData: StatsResponse }) {
+  const warnings = shoeWarnings(allTimeData.gear_summary, allTimeData.activities, new Date());
+  if (!warnings.length) return null;
+  return (
+    <div className="an-alerts">
+      {warnings.map((w) => (
+        <p key={w.name} className={`an-alert an-alert--${w.level === "replace" ? "danger" : "warn"}`} role="status">
+          <b>{w.name}: {Math.round(w.km)} km.</b>{" "}
+          {w.level === "replace"
+            ? `Past ${SHOE_REPLACE_KM} km — most shoes have lost their cushioning by now. Time to replace them.`
+            : `In the ${SHOE_CHECK_KM}–${SHOE_REPLACE_KM} km range where cushioning wears out. Watch for new aches and plan a replacement.`}
+        </p>
+      ))}
+      <p className="hr-zones-note">Shoes run in during the last {SHOE_ACTIVE_DAYS} days, by total km from Strava.</p>
+    </div>
+  );
+}
 
 function fmtForecastDate(iso: string): string {
   return new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -101,6 +121,7 @@ export default function GearTab({
       {allTimeLoading && <Skeleton variant="table" rows={6} />}
       {!allTimeLoading && allTimeData && (
         <div className="table-compact">
+          <ShoeWearAlerts allTimeData={allTimeData} />
           {gearError && <p className="error">{gearError}</p>}
           <table>
             <thead>

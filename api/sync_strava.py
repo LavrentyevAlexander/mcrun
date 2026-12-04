@@ -249,6 +249,17 @@ def stale_activity_ids(stored_ids, fetched_ids) -> list[int]:
     return sorted(stored - fetched)
 
 
+def run_extras(act: dict) -> tuple:
+    """(start_local, avg_cadence spm, start_lat, start_lng) from a Strava summary
+    activity. Strava's run cadence counts one foot, so it's doubled."""
+    start = act.get("start_date_local") or ""
+    start_local = start[:19].replace("T", " ") if len(start) >= 19 else None
+    cad = act.get("average_cadence")
+    latlng = act.get("start_latlng") or []
+    lat, lng = (latlng[0], latlng[1]) if len(latlng) == 2 else (None, None)
+    return start_local, round(cad * 2, 1) if cad else None, lat, lng
+
+
 def sync_strava(full: bool = False) -> dict:
     """Core sync logic — called from HTTP handler and cron.
 
@@ -314,8 +325,9 @@ def sync_strava(full: bool = False) -> dict:
                         """
                         INSERT INTO activities (
                             strava_id, date, name, distance_km, elapsed_sec, moving_sec,
-                            avg_hr, elevation_m, relative_effort, gear_id, synced_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                            avg_hr, elevation_m, relative_effort, gear_id,
+                            start_local, avg_cadence, start_lat, start_lng, synced_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                         ON CONFLICT (strava_id) DO UPDATE SET
                             date            = EXCLUDED.date,
                             name            = EXCLUDED.name,
@@ -326,6 +338,15 @@ def sync_strava(full: bool = False) -> dict:
                             elevation_m     = EXCLUDED.elevation_m,
                             relative_effort = EXCLUDED.relative_effort,
                             gear_id         = EXCLUDED.gear_id,
+                            start_local     = EXCLUDED.start_local,
+                            avg_cadence     = EXCLUDED.avg_cadence,
+                            start_lat       = EXCLUDED.start_lat,
+                            start_lng       = EXCLUDED.start_lng,
+                            -- a moved start time/place needs a new weather lookup
+                            weather_fetched_at = CASE
+                                WHEN activities.start_local IS DISTINCT FROM EXCLUDED.start_local
+                                  OR activities.start_lat IS DISTINCT FROM EXCLUDED.start_lat
+                                THEN NULL ELSE activities.weather_fetched_at END,
                             synced_at       = EXCLUDED.synced_at
                         """,
                         (
@@ -339,6 +360,7 @@ def sync_strava(full: bool = False) -> dict:
                             act.get("total_elevation_gain"),
                             act.get("suffer_score"),
                             gear_db_ids.get(gear_id),
+                            *run_extras(act),
                         ),
                     )
                     synced += 1
@@ -390,9 +412,19 @@ def sync_strava(full: bool = False) -> dict:
         except Exception as streams_err:
             logging.warning("Streams analysis failed (activities saved): %s", streams_err)
 
-        logging.info("Strava sync complete (%s): %d activities, %d removed, %d streams analysed",
-                     "full" if full else "incremental", synced, removed, streams_done)
-        return {"synced": synced, "removed": removed, "full": full, "streams": streams_done}
+        # ── Air temperature per run (open-meteo) ─────────────────────
+        weather_done = 0
+        try:
+            from _weather import sync_weather
+            with get_conn() as weather_conn:
+                weather_done = sync_weather(weather_conn)
+        except Exception as weather_err:
+            logging.warning("Weather lookup failed (activities saved): %s", weather_err)
+
+        logging.info("Strava sync complete (%s): %d activities, %d removed, %d streams analysed, %d temperatures",
+                     "full" if full else "incremental", synced, removed, streams_done, weather_done)
+        return {"synced": synced, "removed": removed, "full": full, "streams": streams_done,
+                "weather": weather_done}
 
     except Exception as e:
         try:

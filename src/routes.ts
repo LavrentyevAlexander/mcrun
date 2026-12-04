@@ -4,7 +4,10 @@ import type { Tab } from "./types";
  * Path-based routes (middleware.ts can't see a #hash, so every section has a
  * real path it can gate). vercel.json rewrites these paths to index.html.
  */
-export const TABS: Tab[] = ["home", "runs", "yearly", "gear", "health", "calendar", "competitions", "goals", "records", "utmb"];
+export const TABS: Tab[] = [
+  "home", "runs", "yearly", "load", "efficiency", "habits", "gear", "health", "calendar",
+  "competitions", "goals", "records", "performance", "utmb",
+];
 
 export const LOGIN_PATH = "/login";
 

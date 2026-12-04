@@ -12,8 +12,21 @@ export interface Activity {
   fitness_delta: number | null;
   atl_score: number | null;
   gap_pace: string | null;
-  /** Moving seconds per bpm, starting at `min` (only with `?hr=1`). */
-  hr_hist?: { min: number; sec: number[] } | null;
+  /** Grade-adjusted pace, s/km (from streams). */
+  gap_sec?: number | null;
+  /** Local start "YYYY-MM-DDTHH:MM". */
+  start_local?: string | null;
+  /** Steps per minute. */
+  cadence?: number | null;
+  /** Air temperature at mid-run, °C (open-meteo). */
+  temp_c?: number | null;
+  /** Aerobic decoupling (Pa:HR) in %, runs of 50 min+. */
+  hr_drift?: number | null;
+  /** Moving seconds (`sec`) and grade-adjusted metres (`m`) per bpm, starting at
+   *  `min` (only with `?hr=1`). */
+  hr_hist?: { min: number; sec: number[]; m?: number[] | null } | null;
+  /** Best efforts within the run: distance in metres → seconds (only with `?hr=1`). */
+  efforts?: Record<string, number> | null;
   gear: string;
 }
 
@@ -169,7 +182,8 @@ export interface Session {
   via: "session" | "token";
 }
 
-export type Tab = "home" | "runs" | "yearly" | "gear" | "health" | "calendar" | "competitions" | "goals" | "records" | "utmb";
+export type Tab = "home" | "runs" | "yearly" | "load" | "efficiency" | "habits" | "gear" | "health" | "calendar"
+  | "competitions" | "goals" | "records" | "performance" | "utmb";
 
 export interface UtmbIndexSnapshot {
   date: string;

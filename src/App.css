@@ -2144,3 +2144,85 @@ button.goal-check:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
 }
+
+/* ════════════════════════════════════════
+   Analytics tabs (Load · Efficiency · Habits · Performance)
+   ════════════════════════════════════════ */
+.analytics {
+  max-width: 780px;
+  margin: 0 auto;
+}
+.analytics .health-tiles { margin-bottom: 0.75rem; }
+.an-section { margin: 1.5rem 0 0; }
+.an-section h3 { margin: 0 0 0.4rem; font-size: var(--fs-base); color: var(--clr-heading); }
+.an-section .chart-caption { text-align: left; }
+.an-section .mileage-controls { margin-bottom: 0.6rem; }
+.an-section .table-compact { margin-top: 0.75rem; }
+.an-section.table-compact { width: auto; }
+.an-section.table-compact table { margin: 0 auto; }
+
+.mini-chart { width: 100%; height: auto; }
+.mini-dot { fill: var(--clr-bg); stroke-width: 2; }
+.mini-dot.cum-line--current  { fill: var(--chart-bar); stroke: var(--clr-bg); }
+.mini-dot.cum-line--previous { fill: var(--chart-compare); stroke: var(--clr-bg); }
+.an-band--ok  { fill: var(--stat-good-fg); opacity: 0.1; }
+.an-bar--warn { fill: var(--stat-warn-fg); }
+
+.an-alerts { margin-bottom: 1rem; }
+.an-alert {
+  margin: 0 0 0.5rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  color: var(--clr-text);
+  border-left: 4px solid;
+}
+.an-alert b { color: var(--clr-heading); }
+.an-alert--warn   { background: var(--stat-warn-bg);   border-color: var(--stat-warn-fg); }
+.an-alert--danger { background: var(--stat-danger-bg); border-color: var(--stat-danger-fg); }
+.an-alert--warn::before   { content: "⚠ "; color: var(--stat-warn-fg); }
+.an-alert--danger::before { content: "⛔ "; }
+
+.badge--good   { background: var(--stat-good-bg);   color: var(--stat-good-fg); }
+.badge--info   { background: var(--stat-info-bg);   color: var(--stat-info-fg); }
+.badge--warn   { background: var(--stat-warn-bg);   color: var(--stat-warn-fg); }
+.badge--danger { background: var(--stat-danger-bg); color: var(--stat-danger-fg); }
+
+.delta-up   { color: var(--stat-good-fg); font-weight: 600; }
+.delta-down { color: var(--stat-danger-fg); font-weight: 600; }
+
+.prediction-sub {
+  font-size: var(--fs-2xs);
+  color: var(--clr-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Run-time heatmap: weekday rows × start-hour columns */
+.heatmap {
+  display: grid;
+  gap: 2px;
+  align-items: center;
+  font-size: var(--fs-2xs);
+  color: var(--clr-muted);
+}
+.heatmap-day { padding-right: 0.3rem; text-align: right; }
+.heatmap-hour { text-align: left; font-variant-numeric: tabular-nums; }
+.heatmap-cell {
+  display: block;
+  aspect-ratio: 1;
+  min-height: 10px;
+  border-radius: 3px;
+}
+.heat-0 { background: var(--clr-surface-2); }
+.heat-1 { background: color-mix(in srgb, var(--chart-bar) 20%, var(--clr-surface-2)); }
+.heat-2 { background: color-mix(in srgb, var(--chart-bar) 40%, var(--clr-surface-2)); }
+.heat-3 { background: color-mix(in srgb, var(--chart-bar) 60%, var(--clr-surface-2)); }
+.heat-4 { background: color-mix(in srgb, var(--chart-bar) 80%, var(--clr-surface-2)); }
+.heat-5 { background: var(--chart-bar); }
+.heatmap-legend { align-items: center; gap: 3px; margin-top: 0.5rem; }
+.heatmap-legend i { width: 14px; height: 14px; display: inline-block; }
+.heatmap-legend span { margin: 0 0.3rem; }
+.chart-ref-label { paint-order: stroke; stroke: var(--clr-bg); stroke-width: 3px; }
+.analytics .health-tiles { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+@media (max-width: 767px) { .an-hide-mobile { display: none; } }
