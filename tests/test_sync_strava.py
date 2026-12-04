@@ -22,3 +22,11 @@ def test_nothing_stale_when_everything_is_back():
 def test_suspiciously_small_fetch_aborts_instead_of_deleting():
     with pytest.raises(RuntimeError):
         stale_activity_ids(list(range(100)), list(range(40)))
+
+
+def test_run_extras_start_cadence_and_location():
+    from sync_strava import run_extras
+    act = {"start_date_local": "2026-11-30T07:15:42Z", "average_cadence": 86.3, "start_latlng": [42.4, 19.2]}
+    assert run_extras(act) == ("2026-11-30 07:15:42", 172.6, 42.4, 19.2)
+    assert run_extras({"start_date_local": "2026-11-30T07:15:42Z", "start_latlng": []}) == (
+        "2026-11-30 07:15:42", None, None, None)

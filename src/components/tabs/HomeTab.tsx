@@ -7,6 +7,7 @@ import {
 import { LOGOS, LOGOS_DARK } from "../../constants";
 import type { GarminActivity, StatsResponse } from "../../types";
 import { formatDuration, gearForecast, localDateStr, monthToDate, ordinal, weekVsAverage } from "../../utils";
+import { shoeWarnings } from "../../analytics";
 
 const PODGORICA = { lat: 42.4411, lon: 19.2636 };
 const WEATHER_CACHE_KEY = "weather:podgorica";
@@ -205,6 +206,9 @@ function TrainingSummary({ allTimeData, calendarEvents }: TrainingSummaryProps) 
     .filter(({ wear, f }) => wear !== null && wear < 100 &&
       (wear >= GEAR_WARN_PCT || (f.weeksLeft !== null && f.weeksLeft <= GEAR_WARN_WEEKS)))
     .sort((a, b) => (b.wear ?? 0) - (a.wear ?? 0));
+  // Mileage warnings (600 / 800 km) for active shoes without a limit-based alert.
+  const kmAlerts = shoeWarnings(allTimeData.gear_summary, acts, today)
+    .filter((s) => !gearAlerts.some((g) => g.name === s.name));
 
   return (
     <div className="home-summary">
@@ -243,17 +247,25 @@ function TrainingSummary({ allTimeData, calendarEvents }: TrainingSummaryProps) 
 
       <div className="metric-card">
         <span className="metric-label">Shoes</span>
-        {gearAlerts.length === 0 ? (
+        {gearAlerts.length === 0 && kmAlerts.length === 0 ? (
           <>
             <span className="metric-value metric-value--text">All good</span>
             <span className="metric-sub">&nbsp;</span>
           </>
-        ) : gearAlerts.slice(0, 2).map(({ name, wear, f }) => (
-          <span key={name} className="metric-sub">
-            <b className="gear-alert-name">{name}</b> {Math.round(wear!)}%
-            {f.date && <> · replace ~{shortDate(f.date)}</>}
-          </span>
-        ))}
+        ) : [
+          ...gearAlerts.map(({ name, wear, f }) => (
+            <span key={name} className="metric-sub">
+              <b className="gear-alert-name">{name}</b> {Math.round(wear!)}%
+              {f.date && <> · replace ~{shortDate(f.date)}</>}
+            </span>
+          )),
+          ...kmAlerts.map((s) => (
+            <span key={s.name} className="metric-sub">
+              <b className="gear-alert-name">{s.name}</b> {Math.round(s.km)} km
+              {s.level === "replace" ? " · time to replace" : " · check cushioning"}
+            </span>
+          )),
+        ].slice(0, 2)}
       </div>
     </div>
   );

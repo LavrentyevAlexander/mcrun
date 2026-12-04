@@ -46,7 +46,8 @@ class handler(BaseHTTPRequestHandler):
                     # Compute ETag from the latest sync / stream-analysis timestamps so
                     # the response is considered fresh until either changes.
                     cur.execute(
-                        "SELECT MAX(synced_at) AS synced, MAX(streams_fetched_at) AS streams FROM activities"
+                        "SELECT MAX(synced_at) AS synced, MAX(streams_fetched_at) AS streams, "
+                        "MAX(weather_fetched_at) AS weather FROM activities"
                     )
                     latest = cur.fetchone()
                     # Past race days for public run classification (Gear "race").
@@ -68,7 +69,7 @@ class handler(BaseHTTPRequestHandler):
                         zones_row = cur.fetchone()
                     garmin_synced = zones_row["synced_at"] if zones_row else None
                     races_key = f"{len(race_days)}:{race_days[-1]['date'] if race_days else ''}"
-                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}:{garmin_synced}:{races_key}"
+                    etag_src = f"{after_date}:{with_hr}:{latest['synced']}:{latest['streams']}:{latest['weather']}:{garmin_synced}:{races_key}"
                     etag = '"' + hashlib.md5(etag_src.encode()).hexdigest() + '"'
                     if self.headers.get("If-None-Match") == etag:
                         self.send_response(304)
@@ -93,6 +94,12 @@ class handler(BaseHTTPRequestHandler):
                                a.gap_sec_per_km,
                                a.hr_hist_min,
                                a.hr_hist_sec,
+                               a.hr_hist_m,
+                               a.hr_drift_pct,
+                               a.efforts,
+                               to_char(a.start_local, 'YYYY-MM-DD"T"HH24:MI') AS start_local,
+                               a.avg_cadence,
+                               a.temp_c,
                                g.name AS gear_name
                         FROM activities a
                         LEFT JOIN gear g ON g.id = a.gear_id
@@ -132,13 +139,22 @@ class handler(BaseHTTPRequestHandler):
                         "fitness_delta": round(r["fitness_delta"]) if r["fitness_delta"] is not None else None,
                         "atl_score": round(r["atl_score"], 1) if r["atl_score"] is not None else None,
                         "gap_pace": format_pace(r["gap_sec_per_km"], 1) if r["gap_sec_per_km"] else None,
+                        "gap_sec": round(float(r["gap_sec_per_km"]), 1) if r["gap_sec_per_km"] else None,
+                        "start_local": r["start_local"],
+                        "cadence": round(float(r["avg_cadence"]), 1) if r["avg_cadence"] else None,
+                        "temp_c": float(r["temp_c"]) if r["temp_c"] is not None else None,
+                        "hr_drift": float(r["hr_drift_pct"]) if r["hr_drift_pct"] is not None else None,
                         "gear": r["gear_name"] or "",
                     }
                 )
                 if with_hr:
+                    # Per-bpm data and best efforts are heavier: analytics tabs only.
                     activities[-1]["hr_hist"] = (
-                        {"min": r["hr_hist_min"], "sec": r["hr_hist_sec"]} if r["hr_hist_sec"] else None
+                        {"min": r["hr_hist_min"], "sec": r["hr_hist_sec"],
+                         "m": [float(x) for x in r["hr_hist_m"]] if r["hr_hist_m"] else None}
+                        if r["hr_hist_sec"] else None
                     )
+                    activities[-1]["efforts"] = r["efforts"] or None
 
             gear_summary = {
                 g["name"]: {

@@ -21,7 +21,7 @@
   },
   "rewrites": [
     {
-      "source": "/:section(login|runs|yearly|gear|health|calendar|competitions|goals|records|utmb)",
+      "source": "/:section(login|runs|yearly|load|efficiency|habits|gear|health|calendar|competitions|goals|records|performance|utmb)",
       "destination": "/index.html"
     }
   ]

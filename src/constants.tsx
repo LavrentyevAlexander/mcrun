@@ -1,4 +1,4 @@
-import { FaHouse, FaPersonRunning, FaCalendarDays, FaTrophy, FaBolt, FaHeartPulse, FaCalendarCheck, FaBullseye, FaMountain, FaMedal } from "react-icons/fa6";
+import { FaHouse, FaPersonRunning, FaCalendarDays, FaTrophy, FaBolt, FaHeartPulse, FaCalendarCheck, FaBullseye, FaMountain, FaMedal, FaGaugeHigh, FaWind, FaClock, FaChartLine } from "react-icons/fa6";
 import { GiRunningShoe } from "react-icons/gi";
 import type { Tab } from "./types";
 
@@ -6,12 +6,16 @@ export const TAB_META: Record<string, { label: string; icon: React.ReactNode }> 
   home:         { label: "Home",           icon: <FaHouse /> },
   runs:         { label: "History",        icon: <FaPersonRunning /> },
   yearly:       { label: "Mileage",        icon: <FaCalendarDays /> },
+  load:         { label: "Load",           icon: <FaGaugeHigh /> },
+  efficiency:   { label: "Efficiency",     icon: <FaWind /> },
+  habits:       { label: "Habits",         icon: <FaClock /> },
   gear:         { label: "Gear",           icon: <GiRunningShoe /> },
   health:       { label: "Health",         icon: <FaHeartPulse /> },
   calendar:     { label: "Calendar",       icon: <FaCalendarCheck /> },
   competitions: { label: "Competitions",   icon: <FaTrophy /> },
   goals:        { label: "Goals",          icon: <FaBullseye /> },
   records:      { label: "Records",        icon: <FaBolt /> },
+  performance:  { label: "Performance",    icon: <FaChartLine /> },
   utmb:         { label: "UTMB Index",     icon: <FaMountain /> },
 };
 
@@ -23,8 +27,8 @@ export const TAB_META: Record<string, { label: string; icon: React.ReactNode }> 
 export interface NavGroup { id: string; label: string; icon: React.ReactNode; tabs: Tab[] }
 export const NAV_GROUPS: NavGroup[] = [
   { id: "home",     label: "Home",     icon: <FaHouse />,          tabs: ["home"] },
-  { id: "training", label: "Training", icon: <FaPersonRunning />,  tabs: ["runs", "calendar", "yearly"] },
-  { id: "results",  label: "Results",  icon: <FaMedal />,          tabs: ["records", "competitions", "goals", "utmb"] },
+  { id: "training", label: "Training", icon: <FaPersonRunning />,  tabs: ["runs", "calendar", "yearly", "load", "efficiency", "habits"] },
+  { id: "results",  label: "Results",  icon: <FaMedal />,          tabs: ["records", "performance", "competitions", "goals", "utmb"] },
   { id: "health",   label: "Health",   icon: <FaHeartPulse />,     tabs: ["health"] },
   { id: "gear",     label: "Gear",     icon: <GiRunningShoe />,    tabs: ["gear"] },
 ];
